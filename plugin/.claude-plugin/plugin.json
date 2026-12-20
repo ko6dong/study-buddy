@@ -1,0 +1,11 @@
+{
+  "name": "study-buddy",
+  "version": "0.1.0",
+  "description": "공부 자료로 요약본·족보·연습문제를 만드는 Claude Code 플러그인",
+  "author": { "name": "ko6dong", "url": "https://github.com/ko6dong" },
+  "homepage": "https://github.com/ko6dong/study-buddy",
+  "repository": "https://github.com/ko6dong/study-buddy",
+  "license": "MIT",
+  "keywords": ["study", "summary", "cheatsheet", "quiz", "spaced-repetition", "mcp"],
+  "network": { "hosts": ["api.anthropic.com", "huggingface.co", "*.hf.co"] }
+}

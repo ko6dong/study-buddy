@@ -20,7 +20,7 @@
 6. 양식(템플릿): 요약본·족보용 Markdown 양식 등록·조회·삭제, 생성 시 선택
 7. 가짜 모델: `ANTHROPIC_API_KEY`가 없으면 결정적(deterministic) 가짜 모델로 전 기능 동작
 8. MCP 서버(stdio): 위 기능을 도구로 노출
-9. Claude Code 플러그인 스킬: MCP 도구를 부르는 얇은 명령(`/study-buddy:요약`, `/study-buddy:족보`, `/study-buddy:문제`, `/study-buddy:복습`)
+9. Claude Code 플러그인 스킬: MCP 도구를 부르는 얇은 명령(`/study-buddy:summary`(요약), `/study-buddy:jokbo`(족보), `/study-buddy:quiz`(문제), `/study-buddy:review`(복습), `/study-buddy:docs`(자료))
 10. Vue 화면: 자료 목록·업로드, 요약 보기, 족보 보기, 문제 풀이·채점 결과, 복습(오늘 낼 문제, 오답 노트), 양식 관리
 
 ### 하지 않는 것 (MVP 범위 밖)
@@ -426,10 +426,10 @@
 
 | 명령 | 동작 |
 |---|---|
-| `/study-buddy:요약 <파일> [한장\|상세]` | 같은 해시 자료가 있으면 그 자료, 없으면 `add_document` 후 `create_summary` |
-| `/study-buddy:족보 <파일>` | 위와 같이 자료 확보 후 `create_cheatsheet` |
-| `/study-buddy:문제 <파일> [개수] [유형] [난이도]` | 자료 확보 후 `create_quiz`, 한 문제씩 내고 `submit_answer`로 채점 |
-| `/study-buddy:복습` | `list_due_reviews` 후 한 문제씩 `submit_answer` |
+| `/study-buddy:summary <파일> [한장\|상세]` | 같은 해시 자료가 있으면 그 자료, 없으면 `add_document` 후 `create_summary` |
+| `/study-buddy:jokbo <파일>` | 위와 같이 자료 확보 후 `create_cheatsheet` |
+| `/study-buddy:quiz <파일> [개수] [유형] [난이도]` | 자료 확보 후 `create_quiz`, 한 문제씩 내고 `submit_answer`로 채점 |
+| `/study-buddy:review` | `list_due_reviews` 후 한 문제씩 `submit_answer` |
 
 스킬은 문제를 낼 때 정답을 미리 보여 주지 않는다. 스킬 기본값: 개수 5, 유형 객관식+단답, 난이도 보통, 요약 모드 한 장(가정).
 

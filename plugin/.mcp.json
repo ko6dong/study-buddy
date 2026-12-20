@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "study-buddy": {
+      "command": "java",
+      "args": ["-jar", "${STUDY_BUDDY_JAR}", "--spring.profiles.active=mcp"]
+    }
+  }
+}

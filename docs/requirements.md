@@ -4,7 +4,7 @@
 
 ## 사용 방법 두 가지
 - 웹 서비스: Spring Boot 백엔드 + Vue 화면 + PostgreSQL(pgvector)
-- Claude Code: 같은 백엔드 기능을 MCP 도구로 열고, Claude Code 플러그인(스킬)으로 `/study-buddy:족보 자료.pdf`처럼 쓴다
+- Claude Code: 같은 백엔드 기능을 MCP 도구로 열고, Claude Code 플러그인(스킬)으로 `/study-buddy:jokbo 자료.pdf`처럼 쓴다
 
 ## 기능
 1. 자료 등록
