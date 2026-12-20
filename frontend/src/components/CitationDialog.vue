@@ -5,6 +5,7 @@ import { asApiError, type ApiError } from '../api/client'
 import type { ChunkResponse } from '../api/types'
 import { closeCitation, openedCitation } from '../lib/store'
 import { citationLocation } from '../lib/format'
+import { splitByQuote } from '../lib/quote'
 import ErrorBox from './ErrorBox.vue'
 
 const chunk = ref<ChunkResponse | null>(null)
@@ -27,14 +28,11 @@ watch(citation, async (c) => {
   }
 })
 
-/** 청크 원문을 인용문 앞·인용문·뒤로 나눈다 (텍스트로만 그린다). */
-const parts = computed(() => {
-  const content = chunk.value?.content ?? ''
-  const quote = citation.value?.quote ?? ''
-  const i = quote ? content.indexOf(quote) : -1
-  if (i < 0) return { before: content, hit: '', after: '' }
-  return { before: content.slice(0, i), hit: quote, after: content.slice(i + quote.length) }
-})
+/**
+ * 청크 원문을 인용문 앞·인용문·뒤로 나눈다 (텍스트로만 그린다).
+ * 저장된 quote 는 정규화된 문자열이라(R12) 공백·NFKC 차이를 무시하고 찾는다.
+ */
+const parts = computed(() => splitByQuote(chunk.value?.content ?? '', citation.value?.quote ?? ''))
 </script>
 
 <template>
