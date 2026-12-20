@@ -110,7 +110,10 @@ public class SummaryService {
     record Batch(List<Statement> statements, int dropped) {
     }
 
-    /** 모델 출력 → 근거 검증된 문장. 근거가 0개가 된 문장은 버리고 dropped +1 (R12). */
+    /**
+     * 모델 출력 → 근거 검증된 문장. 근거가 0개가 된 문장은 버리고 dropped +1 (R12).
+     * text 가 1~300자를 벗어난 문장도 버리지만 dropped 에는 넣지 않는다 (R19: droppedCount 는 근거 실패만 센다).
+     */
     static Batch parse(String raw, List<ChunkRow> batch) {
         JsonNode root = JsonOutput.parseObject(raw);
         Map<Long, ChunkRow> allowed = batch.stream().collect(Collectors.toMap(ChunkRow::id, Function.identity()));
@@ -120,8 +123,11 @@ public class SummaryService {
             String text = JsonOutput.string(item, "text");
             text = text == null ? null : text.strip();
             int len = TextNormalizer.length(text);
+            if (text == null || len < 1 || len > 300) {
+                continue;
+            }
             List<Citation> cites = CitationValidator.validate(JsonOutput.citations(item), allowed);
-            if (text == null || len < 1 || len > 300 || cites.isEmpty()) {
+            if (cites.isEmpty()) {
                 dropped++;
                 continue;
             }

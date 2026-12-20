@@ -56,6 +56,18 @@ class CheatsheetServiceTest {
     }
 
     @Test
+    void r20_fieldLengthViolationsAreNotCountedAsDropped() {
+        CheatsheetService.Batch b = CheatsheetService.parse("{\"formulas\":[],\"comparisons\":[],\"expectedQuestions\":[],"
+                + "\"definitions\":["
+                + "{\"term\":\"" + "가".repeat(201) + "\",\"definition\":\"d\",\"citations\":[{\"chunkId\":1,\"quote\":\"교착상태는 상호\"}]},"
+                + "{\"term\":\"교착상태\",\"definition\":\"d\",\"citations\":[{\"chunkId\":9,\"quote\":\"교착상태는 상호\"}]}],"
+                + "\"pitfalls\":[{\"text\":\"\",\"citations\":[{\"chunkId\":1,\"quote\":\"교착상태는 상호\"}]}]}", batch);
+        assertThat(b.definitions()).isEmpty();
+        assertThat(b.pitfalls()).isEmpty();
+        assertThat(b.dropped()).isEqualTo(1); // 근거 실패 1개만
+    }
+
+    @Test
     void r13_emptyCategoriesAreNotFound_r20_sortedConceptsDedupe() {
         CheatsheetModels.Comparison a = new CheatsheetModels.Comparison("t1", List.of("A", "B"),
                 List.of(new CheatsheetModels.ComparisonRow("x", List.of("1", "2"))), List.of(CITE));

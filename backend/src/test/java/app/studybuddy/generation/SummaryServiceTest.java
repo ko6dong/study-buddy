@@ -66,6 +66,20 @@ class SummaryServiceTest {
     }
 
     @Test
+    void r19_lengthViolationsAreDiscardedButNotCountedAsDropped() {
+        List<ChunkRow> batch = List.of(chunk(1, "프로세스는 실행 중인 프로그램이다."));
+        String cite = "[{\"chunkId\":1,\"quote\":\"프로세스는 실행 중인\"}]";
+        SummaryService.Batch b = SummaryService.parse("{\"statements\":["
+                + "{\"text\":\"" + "가".repeat(300) + "\",\"citations\":" + cite + "},"
+                + "{\"text\":\"" + "가".repeat(301) + "\",\"citations\":" + cite + "},"
+                + "{\"text\":\"   \",\"citations\":" + cite + "},"
+                + "{\"text\":\"" + "나".repeat(301) + "\",\"citations\":[{\"chunkId\":9999,\"quote\":\"없는 청크\"}]}]}",
+                batch);
+        assertThat(b.statements()).hasSize(1);
+        assertThat(b.dropped()).isZero(); // droppedCount 는 근거 실패만 센다 (R19)
+    }
+
+    @Test
     void ac26_modelPageIsIgnored() {
         List<ChunkRow> batch = List.of(chunk(1, "프로세스는 실행 중인 프로그램이다.", 17, null));
         SummaryService.Batch b = SummaryService.parse("""

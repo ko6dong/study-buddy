@@ -105,6 +105,7 @@ public class QuizService {
                     continue;
                 }
                 c = c.withCitations(valid);
+                // 판정 순서: 구조 → 근거 → 중복 → 검증기 (명세 R29). 중복 후보에는 검증기 호출을 쓰지 않는다.
                 String norm = TextNormalizer.answer(c.stem());
                 if (acceptedStems.contains(norm)) {
                     reasons.merge(DiscardReason.DUPLICATE, 1, Integer::sum);

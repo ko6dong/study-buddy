@@ -646,7 +646,7 @@ ACTIVE / MASTERED --오답--> ACTIVE(box 1)
 - **R16 모델 모드.** 환경변수 `ANTHROPIC_API_KEY`가 없거나 공백이면 FAKE, 있으면 REAL. 설정 `study-buddy.ai.mode=fake`로 FAKE를 강제할 수 있다. REAL에서 호출이 실패해도 FAKE로 자동 전환하지 않는다. 모든 생성 결과·퀴즈·풀이에 모드를 기록한다(`model_mode`, `graded_by`). API 키는 설정 파일·로그·응답·DB 어디에도 쓰지 않는다.
 - **R17 가짜 모델 동작.** 같은 입력에는 항상 같은 출력(난수·시각 미사용). 네트워크 호출 없음. "첫 문장"은 R6의 문장 경계로 자른 첫 문장(최대 200자)이다.
   - 요약: 섹션마다 앞에서부터 청크를 보며(ONE_PAGE는 1개, DETAILED는 최대 3개) 첫 문장을 문장 `text`로, 같은 문장을 `quote`로 쓴다. 5자 미만 문장은 건너뛴다.
-  - 족보: `definitions`만 채운다. 앞 청크 최대 3개에 대해 `term` = 첫 문장의 첫 어절, `definition` = 첫 문장, quote = 첫 문장. 나머지 네 분류는 빈 결과(→ R13 자료에 없음).
+  - 족보: `definitions`만 채운다. 앞 청크 최대 3개에 대해 `term` = 첫 문장에서 앞뒤 문장부호를 뗀 어절 중 **2자 이상인 첫 어절**(없으면 그 청크는 건너뜀), `definition` = 첫 문장, quote = 첫 문장. 나머지 네 분류는 빈 결과(→ R13 자료에 없음).
   - 문제 후보: 선택한 청크를 차례로 하나씩 쓴다. 청크 첫 문장에서 가장 긴 어절(2자 이상, 같으면 앞의 것, 앞뒤 문장부호 제거)을 정답 낱말로 한다.
     - 단답: stem = `"빈칸에 들어갈 말은? "` + 그 낱말을 `____`로 바꾼 문장, 정답 = 그 낱말.
     - 객관식: stem 같음, 보기 = 정답 + 같은 청크에서 길이순 다음 어절 3개(서로 다른 것). 3개를 못 채우면 그 후보는 구조 검증(R26)에서 버려진다.
@@ -663,7 +663,7 @@ ACTIVE / MASTERED --오답--> ACTIVE(box 1)
   - TXT: 전체가 섹션 `"본문"` 하나.
   - 여러 자료면 `documentIds` 순서로 섹션을 잇는다.
   - 섹션 하나당 모델 호출 1회. 섹션 청크가 40개를 넘으면 40개씩 나눠 호출하고 결과 문장을 순서대로 합친다.
-- **R19 요약 분량.** 문장 `text`는 1~300자.
+- **R19 요약 분량.** 문장 `text`는 1~300자. 벗어난 문장은 버리되 `droppedCount`에 넣지 않는다(`droppedCount`는 R12 근거 실패만 센다).
   - ONE_PAGE: 섹션당 최대 3문장, 전체 최대 30문장. 넘으면 섹션당 앞 3개, 그 뒤 앞 섹션부터 전체 30개까지만 남긴다.
   - DETAILED: 섹션당 최대 15문장, 전체 제한 없음.
   - 잘라낸 문장은 `droppedCount`에 넣지 않는다(근거 실패만 센다).
@@ -675,6 +675,7 @@ ACTIVE / MASTERED --오답--> ACTIVE(box 1)
   - 자료 청크를 40개씩 묶어 묶음마다 모델 호출 1회, 결과를 순서대로 합친다.
   - 합친 뒤 같은 항목 제거: definitions는 정규화한 `term`, formulas는 `name`, comparisons는 정렬한 `concepts`, pitfalls는 `text`, expectedQuestions는 `question` 기준으로 먼저 나온 것을 남긴다. 그 뒤 최대 개수로 자른다.
   - 비교표: `concepts` 2~4개, `rows` 1~8개, 각 row의 `values` 개수 = `concepts` 개수. 어긋나면 그 표를 버리고 `droppedCount` +1. 근거는 표 단위로 1개 이상.
+  - 다른 분류의 필드 길이(`term`·`name` 1~200자, `definition`·`formula`·`text` 1~1,000자, `question` 1~500자)를 벗어난 항목은 버리되 `droppedCount`에 넣지 않는다(R19와 같음). `droppedCount`는 근거 실패(R12)와 비교표 구조 불일치만 센다.
 
 ### 양식
 
@@ -700,9 +701,10 @@ ACTIVE / MASTERED --오답--> ACTIVE(box 1)
   - 단답: 정답 1~30자, `acceptedAnswers` 0~5개(각 1~30자).
   - 서술형: 모범답안 1~2,000자, 기준 2~5개, `points`는 1 이상 정수, 합계 정확히 10.
 - **R27 근거 검증.** R12를 적용해 유효 근거가 0개면 버리고 사유 `CITATION`.
-- **R28 정답-근거 일치 검증.** 구조·근거를 통과한 후보마다 검증기 호출 1회. 입력은 문제, 정답(서술형은 모범답안), 근거 청크 원문. 출력 `{ "verdict": "SUPPORTED" | "NOT_SUPPORTED" | "AMBIGUOUS", "reason": "…" }`. 객관식은 "정답 보기가 근거로 뒷받침되고, 다른 보기 3개는 근거상 정답이 아님"일 때만 SUPPORTED. SUPPORTED만 남기고 나머지는 버리며 사유 `NOT_SUPPORTED`.
+- **R28 정답-근거 일치 검증.** 구조·근거·중복(R29) 검사를 통과한 후보마다 검증기 호출 1회. 입력은 문제, 정답(서술형은 모범답안), 근거 청크 원문. 출력 `{ "verdict": "SUPPORTED" | "NOT_SUPPORTED" | "AMBIGUOUS", "reason": "…" }`. 객관식은 "정답 보기가 근거로 뒷받침되고, 다른 보기 3개는 근거상 정답이 아님"일 때만 SUPPORTED. SUPPORTED만 남기고 나머지는 버리며 사유 `NOT_SUPPORTED`.
 - **R29 중복 제거와 보충.**
-  - 같은 퀴즈 안에서 정규화(R33)한 `stem`이 같으면 뒤의 것을 버리고 사유 `DUPLICATE`.
+  - 같은 퀴즈 안에서 정규화(R33)한 `stem`이 이미 채택한 문제와 같으면 버리고 사유 `DUPLICATE`.
+  - 판정 순서: 구조(R26) → 근거(R27) → 중복(R29) → 검증기(R28). 중복 후보에는 검증기를 부르지 않는다(모델 호출 절약). 그래서 근거상 틀린 중복 후보도 `NOT_SUPPORTED`가 아니라 `DUPLICATE`로 센다.
   - 통과한 문제가 `count`보다 적으면 모자란 수만큼 다시 생성한다. 추가 생성은 최대 2회(첫 생성 포함 총 3회).
   - `count`보다 많으면 앞에서부터 `count`개만 남긴다(넘친 것은 버린 수에 넣지 않는다).
   - 최종 0개면 422 `NO_VALID_QUESTIONS`(`details.discardReasons`), 퀴즈를 저장하지 않는다. 1개 이상이면 201, `createdCount` < `requestedCount`일 수 있다.

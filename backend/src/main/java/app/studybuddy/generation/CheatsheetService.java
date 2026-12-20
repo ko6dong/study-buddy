@@ -111,8 +111,11 @@ public class CheatsheetService {
         for (JsonNode n : JsonOutput.requireArray(root, "definitions")) {
             String term = text(n, "term", 200);
             String def = text(n, "definition", 1000);
+            if (term == null || def == null) {
+                continue; // 필드 길이 위반: 버리되 droppedCount 에는 넣지 않는다 (R19·R20)
+            }
             List<Citation> c = CitationValidator.validate(JsonOutput.citations(n), allowed);
-            if (term == null || def == null || c.isEmpty()) {
+            if (c.isEmpty()) {
                 dropped[0]++;
             } else {
                 defs.add(new Definition(term, def, c));
@@ -123,8 +126,11 @@ public class CheatsheetService {
             String name = text(n, "name", 200);
             String formula = text(n, "formula", 1000);
             String desc = optionalText(n, "description", 1000);
+            if (name == null || formula == null) {
+                continue;
+            }
             List<Citation> c = CitationValidator.validate(JsonOutput.citations(n), allowed);
-            if (name == null || formula == null || c.isEmpty()) {
+            if (c.isEmpty()) {
                 dropped[0]++;
             } else {
                 formulas.add(new Formula(name, formula, desc, c));
@@ -142,8 +148,11 @@ public class CheatsheetService {
         List<Pitfall> pitfalls = new ArrayList<>();
         for (JsonNode n : JsonOutput.requireArray(root, "pitfalls")) {
             String text = text(n, "text", 1000);
+            if (text == null) {
+                continue;
+            }
             List<Citation> c = CitationValidator.validate(JsonOutput.citations(n), allowed);
-            if (text == null || c.isEmpty()) {
+            if (c.isEmpty()) {
                 dropped[0]++;
             } else {
                 pitfalls.add(new Pitfall(text, c));
@@ -153,8 +162,11 @@ public class CheatsheetService {
         for (JsonNode n : JsonOutput.requireArray(root, "expectedQuestions")) {
             String q = text(n, "question", 500);
             String hint = optionalText(n, "answerHint", 1000);
+            if (q == null) {
+                continue;
+            }
             List<Citation> c = CitationValidator.validate(JsonOutput.citations(n), allowed);
-            if (q == null || c.isEmpty()) {
+            if (c.isEmpty()) {
                 dropped[0]++;
             } else {
                 questions.add(new ExpectedQuestion(q, hint, c));
