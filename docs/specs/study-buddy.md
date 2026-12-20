@@ -176,6 +176,7 @@
 | POST | `/api/templates` | 등록 | 201 |
 | GET | `/api/templates?kind=CHEATSHEET` | 목록 | 200 |
 | GET | `/api/templates/{id}` | 단건 | 200 |
+| PUT | `/api/templates/{id}` | 수정 (이름·내용) | 200 |
 | DELETE | `/api/templates/{id}` | 삭제 | 204 |
 
 요청:
@@ -191,6 +192,12 @@
 | content | string | Y | UTF-8 1~20,480바이트, R21의 자리표시자 규칙 |
 
 응답: `{ "id": 3, "kind": "CHEATSHEET", "name": "...", "content": "...", "createdAt": "..." }`
+
+수정(PUT)은 등록과 같은 요청 본문·같은 검사(필드 → R21 자리표시자 → 이름 중복)를 하고, 성공하면 200과 위 응답을 돌려준다.
+
+- ID는 그대로다. 이 양식으로 이미 만든 요약본·족보는 저장된 결과(`markdown`)와 `templateId`가 바뀌지 않는다. 이후 생성부터 고친 내용이 쓰인다.
+- `kind`는 바꿀 수 없다. 기존과 다르면 400 `VALIDATION_FAILED`(`fieldErrors`의 `kind`).
+- 없는 ID는 404 `TEMPLATE_NOT_FOUND`, 같은 종류의 다른 양식과 이름이 같으면 409 `DUPLICATE_TEMPLATE_NAME`. 실패하면 아무것도 바꾸지 않는다.
 
 ### 3.6 요약본
 

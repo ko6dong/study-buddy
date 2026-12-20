@@ -26,6 +26,7 @@ export const templatesApi = {
   list: (kind?: TemplateKind, page = 0, size = 100) => api.get<Page<TemplateResponse>>('/api/templates', { kind, page, size }),
   get: (id: number) => api.get<TemplateResponse>(`/api/templates/${id}`),
   create: (req: TemplateRequest) => api.post<TemplateResponse>('/api/templates', req),
+  update: (id: number, req: TemplateRequest) => api.put<TemplateResponse>(`/api/templates/${id}`, req),
   remove: (id: number) => api.del(`/api/templates/${id}`),
 }
 

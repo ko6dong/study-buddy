@@ -52,6 +52,12 @@ public class TemplateRepository {
                 .query(Long.class).single();
     }
 
+    public boolean update(long id, String name, String content) {
+        return jdbc.sql("UPDATE template SET name = :name, content = :content WHERE owner_id = :owner AND id = :id")
+                .param("name", name).param("content", content).param("owner", Owner.LOCAL).param("id", id)
+                .update() == 1;
+    }
+
     public boolean delete(long id) {
         return jdbc.sql("DELETE FROM template WHERE owner_id = :owner AND id = :id")
                 .param("owner", Owner.LOCAL).param("id", id).update() == 1;

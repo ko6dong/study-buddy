@@ -69,10 +69,7 @@ function insert(p: string) {
   content.value += ph(p)
 }
 
-/**
- * 서버에 수정 API 가 없어서 "수정"은 교체로 한다.
- * 이름이 같으면 기존 것을 먼저 지우고 새로 만든다. 새로 만들기가 실패하면 기존 내용을 되살린다.
- */
+/** 새 양식은 등록(POST), 기존 양식은 수정(PUT, ID 유지). 수정이 실패하면 서버의 양식은 그대로다. */
 async function save() {
   saving.value = true
   formError.value = null
@@ -80,23 +77,8 @@ async function save() {
   const req = { kind: kind.value, name: name.value, content: content.value }
   try {
     const old = editing.value
-    if (!old) {
-      const t = await templatesApi.create(req)
-      notice.value = `양식 “${t.name}”을 등록했습니다.`
-    } else if (old.kind !== req.kind || old.name !== req.name) {
-      const t = await templatesApi.create(req)
-      await templatesApi.remove(old.id)
-      notice.value = `양식 “${t.name}”으로 바꿨습니다.`
-    } else {
-      await templatesApi.remove(old.id)
-      try {
-        await templatesApi.create(req)
-        notice.value = `양식 “${req.name}”을 수정했습니다.`
-      } catch (e) {
-        await templatesApi.create({ kind: old.kind, name: old.name, content: old.content }).catch(() => undefined)
-        throw e
-      }
-    }
+    const t = old ? await templatesApi.update(old.id, req) : await templatesApi.create(req)
+    notice.value = old ? `양식 “${t.name}”을 수정했습니다.` : `양식 “${t.name}”을 등록했습니다.`
     formOpen.value = false
     editing.value = null
     await load()
@@ -139,7 +121,7 @@ onMounted(load)
 
     <form v-if="formOpen" class="card" @submit.prevent="save">
       <h3>{{ editing ? `양식 수정: ${editing.name}` : '새 양식' }}</h3>
-      <p v-if="editing" class="muted small">수정하면 새 ID로 다시 저장됩니다(서버에 수정 API가 없어 교체 방식).</p>
+      <p v-if="editing" class="muted small">양식 ID(#{{ editing.id }})는 그대로이고, 이 양식으로 이미 만든 결과물은 바뀌지 않습니다. 종류는 바꿀 수 없습니다.</p>
       <div class="row">
         <label class="field inline">
           종류

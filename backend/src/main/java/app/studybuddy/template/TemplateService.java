@@ -16,7 +16,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
-/** 양식 등록·조회·삭제와 생성 시 양식 선택 (R21, R22). */
+/** 양식 등록·조회·수정·삭제와 생성 시 양식 선택 (R21, R22). */
 @Service
 public class TemplateService {
 
@@ -39,6 +39,38 @@ public class TemplateService {
     }
 
     public TemplateResponse create(TemplateRequest req) {
+        String name = validate(req);
+        try {
+            long id = repo.insert(req.kind(), name, req.content(), time.now());
+            return get(id);
+        } catch (DuplicateKeyException e) {
+            throw duplicateName(req.kind(), name);
+        }
+    }
+
+    /**
+     * 양식 수정 (3.5 PUT). 등록과 같은 검사를 하고 ID 는 유지한다. 종류(kind)는 바꿀 수 없다.
+     * 이 양식으로 이미 만든 요약본·족보는 저장된 결과(markdown)를 그대로 두고 templateId 도 유지한다.
+     */
+    public TemplateResponse update(long id, TemplateRequest req) {
+        String name = validate(req);
+        TemplateRepository.Row existing = repo.find(id)
+                .orElseThrow(() -> ApiException.notFound(ErrorCode.TEMPLATE_NOT_FOUND, "양식", id));
+        if (existing.kind() != req.kind()) {
+            throw FieldErrors.single("kind", "양식 종류는 바꿀 수 없습니다. 기존 종류: " + existing.kind().name());
+        }
+        try {
+            if (!repo.update(id, name, req.content())) {
+                throw ApiException.notFound(ErrorCode.TEMPLATE_NOT_FOUND, "양식", id);
+            }
+        } catch (DuplicateKeyException e) {
+            throw duplicateName(req.kind(), name);
+        }
+        return get(id);
+    }
+
+    /** 등록·수정 공통 검사 (필드 → 자리표시자). 다듬은 이름을 돌려준다. */
+    private static String validate(TemplateRequest req) {
         FieldErrors errors = new FieldErrors();
         errors.check(req != null && req.kind() != null, "kind", "SUMMARY 또는 CHEATSHEET 이어야 합니다.");
         String name = req == null || req.name() == null ? null : req.name().strip();
@@ -50,13 +82,12 @@ public class TemplateService {
                 "content", "UTF-8 1~" + MAX_CONTENT_BYTES + "바이트여야 합니다.");
         errors.throwIfAny();
         Placeholders.validate(req.kind(), content);
-        try {
-            long id = repo.insert(req.kind(), name, content, time.now());
-            return get(id);
-        } catch (DuplicateKeyException e) {
-            throw new ApiException(ErrorCode.DUPLICATE_TEMPLATE_NAME, "같은 종류에 같은 이름의 양식이 이미 있습니다.",
-                    Map.of("kind", req.kind().name(), "name", name));
-        }
+        return name;
+    }
+
+    private static ApiException duplicateName(TemplateKind kind, String name) {
+        return new ApiException(ErrorCode.DUPLICATE_TEMPLATE_NAME, "같은 종류에 같은 이름의 양식이 이미 있습니다.",
+                Map.of("kind", kind.name(), "name", name));
     }
 
     public TemplateResponse get(long id) {

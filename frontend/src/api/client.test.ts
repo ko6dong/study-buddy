@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, buildUrl, request, toApiError } from './client'
+import { templatesApi } from './endpoints'
 
 function jsonResponse(status: number, body: unknown, type = 'application/problem+json') {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': type } })
@@ -64,6 +65,20 @@ describe('request', () => {
     const init = fetchMock.mock.calls[1][1] as RequestInit
     expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
     expect(init.body).toBe('{"documentIds":[1]}')
+  })
+
+  it('양식 수정은 같은 ID 로 PUT 한다 (삭제 후 재등록 아님)', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse(200, { id: 3, kind: 'SUMMARY', name: 'n', content: '{{sections}}', createdAt: 'x' }, 'application/json'),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const t = await templatesApi.update(3, { kind: 'SUMMARY', name: 'n', content: '{{sections}}' })
+    expect(t.id).toBe(3)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/templates/3')
+    expect(init.method).toBe('PUT')
+    expect(init.body).toBe('{"kind":"SUMMARY","name":"n","content":"{{sections}}"}')
   })
 })
 
