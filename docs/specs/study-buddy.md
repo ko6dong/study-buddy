@@ -140,7 +140,7 @@
 ```
 
 - `status`: `UPLOADED` | `PROCESSING` | `READY` | `FAILED`
-- `failureCode`: `TEXT_EXTRACTION_FAILED` | `EMPTY_DOCUMENT` | `EMBEDDING_FAILED` | null
+- `failureCode`: `TEXT_EXTRACTION_FAILED` | `EMPTY_DOCUMENT` | `EMBEDDING_FAILED` | `DOCUMENT_TOO_LARGE`(페이지·글자·청크 수 한도 초과) | `PROCESSING_TIMEOUT`(처리 시간 한도 초과) | null
 - `pageCount`: PDF만 값, 그 외 null. `chunkCount`: READY일 때 값.
 
 **GET /api/documents/{id}/chunks** 항목:
@@ -409,6 +409,10 @@
 | INVALID_ANSWER | 400 | 답안 형식이 문제 유형과 안 맞음 (R32~R34) |
 | MODEL_OUTPUT_INVALID | 502 | 모델 출력이 스키마에 안 맞음, 재시도 후에도 실패 (R14) |
 | MODEL_UNAVAILABLE | 503 | 모델 호출 실패, 재시도 후에도 실패 (R15) |
+| GENERATION_TOO_LARGE | 422 | 요약본·족보 한 요청에 필요한 모델 호출 수·청크 수가 상한(`study-buddy.ai.max-calls-per-request`, `max-chunks-per-request`)을 넘음. 모델을 부르지 않는다 (보안 검토) |
+| INGEST_BUSY | 503 | 자료 처리 대기열(`study-buddy.ingest.queue-capacity`)이 가득 참. 업로드를 되돌린다 (보안 검토) |
+| FORBIDDEN_HOST | 403 | Host 헤더가 이 서버 주소(127.0.0.1·localhost·[::1] + 포트, Vite 개발 서버)가 아님. DNS 리바인딩 방어 (보안 검토) |
+| FORBIDDEN_ORIGIN | 403 | 쓰기 요청(POST·PUT·PATCH·DELETE)의 Origin 이 허용 목록에 없거나 `X-Study-Buddy` 헤더가 없음. CSRF 방어 (보안 검토) |
 | INTERNAL_ERROR | 500 | 그 밖의 서버 오류. 상세 내용은 응답에 넣지 않고 로그에만 |
 
 ### 3.12 MCP 도구 (stdio)

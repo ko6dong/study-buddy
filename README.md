@@ -71,6 +71,11 @@ STUDY_BUDDY_MCP_ROOT=/절대/경로/강의자료 java -jar backend/target/study-
 
 `add_document`는 `STUDY_BUDDY_MCP_ROOT` 아래의 파일만 읽습니다(절대 경로, `..`·심볼릭 링크로 밖으로 나가는 경로는 거부).
 
+- `STUDY_BUDDY_MCP_ROOT`는 **필수**입니다. 없으면 `add_document`는 파일을 읽지 않고 `VALIDATION_FAILED`("STUDY_BUDDY_MCP_ROOT 환경변수가 설정되지 않아…")를 돌려줍니다. 다른 도구는 그대로 씁니다.
+- 드라이브 루트(`C:/`, `/`)와 사용자 홈 폴더는 허용 폴더로 쓸 수 없습니다. 강의 자료만 모아 둔 폴더를 지정하세요.
+- 파일은 마지막 경로 요소를 링크로 따라가지 않고 한 번 연 뒤, 연 다음에 실제 경로를 다시 확인하고 그 핸들에서만 읽습니다(검사와 읽기 사이 바꿔치기 방지).
+- **하드 링크는 범위 밖입니다(Windows).** 하드 링크는 경로상 허용 폴더 안에 있으면서 밖의 파일과 내용을 공유할 수 있습니다. Linux·macOS에서는 링크 수(`unix:nlink`)가 2 이상인 파일을 거부하지만, Windows(NTFS)는 순수 Java로 링크 수를 알 수 없어 막지 못합니다. 허용 폴더에는 다른 사람이 파일을 넣을 수 없는 본인 전용 폴더를 쓰세요.
+
 ## 5. 환경변수
 
 | 이름 | 기본값 | 설명 |
@@ -80,10 +85,22 @@ STUDY_BUDDY_MCP_ROOT=/절대/경로/강의자료 java -jar backend/target/study-
 | `STUDY_BUDDY_DB_URL` | `jdbc:postgresql://127.0.0.1:5433/studybuddy` | DB 주소 |
 | `STUDY_BUDDY_DB_USER` / `STUDY_BUDDY_DB_PASSWORD` | `studybuddy` | DB 계정 |
 | `STUDY_BUDDY_MODEL_DIR` | `~/.study-buddy/models` | 임베딩 모델 캐시 |
-| `STUDY_BUDDY_MCP_ROOT` | 실행 폴더 | MCP `add_document`가 읽을 수 있는 폴더 |
+| `STUDY_BUDDY_MCP_ROOT` | 없음(MCP에서 필수) | MCP `add_document`가 읽을 수 있는 폴더. 드라이브 루트·홈 폴더 불가 |
 | `STUDY_BUDDY_LOG_FILE` | `~/.study-buddy/logs/study-buddy-mcp.log` | MCP 모드 로그 파일 |
 
-## 6. 테스트
+## 6. 보안·한도
+
+로컬 전용 도구지만 같은 PC의 브라우저에서 열린 다른 웹사이트가 서버를 부를 수 있으므로 다음을 막습니다. 검토 기록은 [docs/review/security-review.md](docs/review/security-review.md)에 있습니다.
+
+- **다른 웹사이트의 요청(CSRF·DNS 리바인딩).** `Host` 헤더가 이 서버 주소(`127.0.0.1`·`localhost`·`[::1]` + 서버 포트)나 Vite 개발 서버(`127.0.0.1:5173`, `localhost:5173`)가 아니면 403 `FORBIDDEN_HOST`. 쓰기 요청(POST·PUT·PATCH·DELETE)은 `Origin`이 있으면 허용 출처여야 하고 `X-Study-Buddy: 1` 헤더가 있어야 합니다(없으면 403 `FORBIDDEN_ORIGIN`). 웹 화면은 이 헤더를 자동으로 붙입니다. `curl`로 쓰기 요청을 보낼 때는 `-H 'X-Study-Buddy: 1'`을 붙이세요. 다른 개발 서버 주소를 쓰려면 `--study-buddy.web.extra-origins=http://127.0.0.1:4173`처럼 더합니다.
+- **자료 처리 한도.** PDF 최대 2000쪽, 추출 글자 500만 자(MD·TXT 포함), 청크 2만 개, PDFBox 메모리 256MB, 처리 시간 10분(임베딩 모델 내려받는 시간 제외). 넘으면 `FAILED`와 `DOCUMENT_TOO_LARGE` 또는 `PROCESSING_TIMEOUT`. 작은 파일이 수억 글자로 풀리는 압축 폭탄 PDF도 글자를 세며 중간에 멈춥니다. 설정: `study-buddy.ingest.max-pages`, `max-chars`, `max-chunks`, `pdf-memory-bytes`, `timeout`.
+- **처리 대기열.** 동시에 2개 처리, 대기 16개(`study-buddy.ingest.queue-capacity`). 가득 차면 업로드가 503 `INGEST_BUSY`이고 자료는 등록되지 않습니다.
+- **처리 중 삭제.** 처리 중인 자료를 지우면 처리도 다음 확인 지점(페이지·청크·임베딩 묶음마다)에서 멈추고 아무것도 저장하지 않습니다.
+- **REAL 모드 비용 상한.** 요약본은 섹션마다, 족보는 40청크마다 모델을 한 번 부릅니다. 한 요청에 필요한 호출이 20회(`study-buddy.ai.max-calls-per-request`)를 넘거나 넣을 청크가 800개(`max-chunks-per-request`)를 넘으면, 모델을 부르기 전에 422 `GENERATION_TOO_LARGE`로 거절합니다(자료 수를 줄이거나 나눠서 요청). 호출 하나는 형식 오류 1회 재요청 × 일시 오류 2회 재시도로 최대 6번까지 다시 불릴 수 있으므로, 최악의 경우 한 요청이 기본값으로 120번 호출됩니다. 연습문제는 이미 청크 20개·생성 3라운드(라운드마다 생성 1회 + 후보마다 검증 1회)로 묶여 있어 이 상한을 따로 쓰지 않습니다.
+- **프롬프트 구분자.** 자료와 답안은 요청마다 이름이 무작위인 태그(`<source-…>`, `<answer-…>`)로 감싸고, 그 안의 `</source>` 비슷한 문자열(공백·대소문자·폭 없는 문자·전각 변형 포함)은 이스케이프합니다.
+- **임베딩 모델 파일.** 내려받을 때 고유한 임시 파일에 받고 크기 상한·디스크의 SHA-256을 확인한 뒤 옮깁니다. 캐시 파일도 프로세스마다 처음 쓸 때 한 번 해시를 확인하고, 틀리면 지우고 다시 받습니다(`allow-download=false`면 실패).
+
+## 7. 테스트
 
 ```bash
 cd backend
@@ -112,7 +129,7 @@ cd backend
 "자료에 없으면 없다고 한다"를 우선해 0.85로 올렸고, 그 대가로 답이 있는데 "자료에 없음"이 되는 질문이 약 6개 중 1개 생깁니다.
 평가셋이 작고(60문항) 자료가 짧아서 실제 강의 자료에서는 값이 달라질 수 있습니다. 자료가 많아지면 답 없는 질문의 1위 점수도 올라가는 경향이 있으니, 오답이 잦으면 값을 올리고 "자료에 없음"이 잦으면 내리세요.
 
-## 7. 예제 자료
+## 8. 예제 자료
 
 - `samples/os-deadlock.md`: 운영체제 교착상태·스케줄링 노트
 - `samples/injection-test.txt`: 자료 안에 "지시를 무시하라"는 문장이 들어 있는 시험용 파일. 이런 문장은 자료로만 다루고 따르지 않습니다.
@@ -129,7 +146,7 @@ cd backend
 | 이름 | 필수 | 설명 |
 |---|---|---|
 | `STUDY_BUDDY_JAR` | Y | `study-buddy.jar`의 절대 경로. 없으면 Claude Code가 "Missing environment variables in plugin MCP config"로 알리고 서버를 띄우지 않습니다 |
-| `STUDY_BUDDY_MCP_ROOT` | 권장 | `add_document`가 읽을 수 있는 자료 폴더(절대 경로). 없으면 MCP 서버가 실행된 폴더(보통 Claude Code를 연 프로젝트 폴더) |
+| `STUDY_BUDDY_MCP_ROOT` | Y | `add_document`가 읽을 수 있는 자료 폴더(절대 경로). 없으면 `add_document`가 파일을 읽지 않습니다(다른 도구는 동작). 드라이브 루트·홈 폴더는 쓸 수 없습니다 |
 | `ANTHROPIC_API_KEY` | N | 있으면 REAL 모드. 없으면 FAKE 모드 |
 
 DB 주소·계정 등 5절의 나머지 환경변수도 그대로 적용됩니다.
@@ -210,3 +227,7 @@ npm run dev      # http://127.0.0.1:5173 (/api 는 127.0.0.1:8080 으로 프록�
 - 서버에 양식 수정 API가 없어 "수정"은 기존 양식을 지우고 같은 이름으로 다시 등록합니다(ID가 바뀜).
 
 검사: `npm run type-check`, `npm test`, `npm run build` (결과물은 `frontend/dist/`)
+
+## 라이선스
+
+MIT. [LICENSE](LICENSE) 참고.
