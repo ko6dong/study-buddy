@@ -90,8 +90,10 @@ public class GenerationRepository {
 
     private Row map(java.sql.ResultSet rs) throws java.sql.SQLException {
         long id = rs.getLong("id");
-        List<Long> docs = jdbc.sql("SELECT document_id FROM generation_document WHERE generation_id = :g ORDER BY position")
-                .param("g", id).query(Long.class).list();
+        List<Long> docs = jdbc.sql("SELECT gd.document_id FROM generation_document gd "
+                        + "JOIN generation g ON g.id = gd.generation_id "
+                        + "WHERE g.owner_id = :owner AND gd.generation_id = :g ORDER BY gd.position")
+                .param("owner", Owner.LOCAL).param("g", id).query(Long.class).list();
         return new Row(id, rs.getString("kind"), rs.getString("mode"), (Long) rs.getObject("template_id"),
                 rs.getString("content_json"), rs.getString("rendered_markdown"), rs.getString("model_mode"),
                 rs.getString("model_name"), rs.getInt("dropped_count"),

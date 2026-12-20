@@ -56,16 +56,16 @@ public class ReviewRepository {
         jdbc.sql("""
                         UPDATE review_item SET box = :box, status = :status, due_date = :due, wrong_count = :wrong,
                                                last_attempt_at = :now, updated_at = :now
-                        WHERE id = :id
+                        WHERE owner_id = :owner AND id = :id
                         """)
-                .param("box", s.box()).param("status", s.status().name()).param("due", s.dueDate())
+                .param("owner", Owner.LOCAL).param("box", s.box()).param("status", s.status().name()).param("due", s.dueDate())
                 .param("wrong", s.wrongCount()).param("now", now).param("id", id)
                 .update();
     }
 
     public void touch(long id, OffsetDateTime now) {
-        jdbc.sql("UPDATE review_item SET last_attempt_at = :now, updated_at = :now WHERE id = :id")
-                .param("now", now).param("id", id).update();
+        jdbc.sql("UPDATE review_item SET last_attempt_at = :now, updated_at = :now WHERE owner_id = :owner AND id = :id")
+                .param("owner", Owner.LOCAL).param("now", now).param("id", id).update();
     }
 
     /** R40: ACTIVE 이고 due ≤ today, due → box → id 오름차순 */

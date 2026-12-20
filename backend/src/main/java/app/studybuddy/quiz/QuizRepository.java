@@ -38,8 +38,11 @@ public class QuizRepository {
                              String gradedBy, String criteriaJson, boolean isReview, OffsetDateTime createdAt) {
     }
 
-    private static final String QUESTION_COLUMNS = "id, quiz_id, seq, type, difficulty, stem, options::text AS options, "
-            + "answer::text AS answer, rubric::text AS rubric, explanation, citations::text AS citations, created_at";
+    /** question(별칭 q) 컬럼. 조회는 항상 quiz(별칭 z)와 JOIN 해 owner_id 조건을 붙인다 (R42). */
+    private static final String QUESTION_COLUMNS = "q.id, q.quiz_id, q.seq, q.type, q.difficulty, q.stem, "
+            + "q.options::text AS options, q.answer::text AS answer, q.rubric::text AS rubric, q.explanation, "
+            + "q.citations::text AS citations, q.created_at";
+    private static final String QUESTION_FROM = " FROM question q JOIN quiz z ON z.id = q.quiz_id WHERE z.owner_id = :owner";
 
     private final JdbcClient jdbc;
 
@@ -118,14 +121,12 @@ public class QuizRepository {
     }
 
     public List<QuestionRow> questionsOf(long quizId) {
-        return jdbc.sql("SELECT " + QUESTION_COLUMNS + " FROM question WHERE quiz_id = :quiz ORDER BY seq")
-                .param("quiz", quizId).query(QuizRepository::mapQuestion).list();
+        return jdbc.sql("SELECT " + QUESTION_COLUMNS + QUESTION_FROM + " AND q.quiz_id = :quiz ORDER BY q.seq")
+                .param("owner", Owner.LOCAL).param("quiz", quizId).query(QuizRepository::mapQuestion).list();
     }
 
     public Optional<QuestionRow> findQuestion(long id) {
-        return jdbc.sql("SELECT q.id, q.quiz_id, q.seq, q.type, q.difficulty, q.stem, q.options::text AS options, "
-                        + "q.answer::text AS answer, q.rubric::text AS rubric, q.explanation, q.citations::text AS citations, q.created_at"
-                        + " FROM question q JOIN quiz z ON z.id = q.quiz_id WHERE z.owner_id = :owner AND q.id = :id")
+        return jdbc.sql("SELECT " + QUESTION_COLUMNS + QUESTION_FROM + " AND q.id = :id")
                 .param("owner", Owner.LOCAL).param("id", id)
                 .query(QuizRepository::mapQuestion).optional();
     }
@@ -134,14 +135,14 @@ public class QuizRepository {
         if (ids.isEmpty()) {
             return List.of();
         }
-        return jdbc.sql("SELECT " + QUESTION_COLUMNS + " FROM question WHERE id IN (:ids)")
-                .param("ids", ids).query(QuizRepository::mapQuestion).list();
+        return jdbc.sql("SELECT " + QUESTION_COLUMNS + QUESTION_FROM + " AND q.id IN (:ids)")
+                .param("owner", Owner.LOCAL).param("ids", ids).query(QuizRepository::mapQuestion).list();
     }
 
     /** 같은 문제의 풀이를 순서대로 처리하기 위한 잠금 (R41). 트랜잭션 안에서 호출. */
     public boolean lockQuestion(long id) {
-        return jdbc.sql("SELECT id FROM question WHERE id = :id FOR UPDATE")
-                .param("id", id).query(Long.class).optional().isPresent();
+        return jdbc.sql("SELECT q.id" + QUESTION_FROM + " AND q.id = :id FOR UPDATE OF q")
+                .param("owner", Owner.LOCAL).param("id", id).query(Long.class).optional().isPresent();
     }
 
     public long insertAttempt(long questionId, String answerJson, boolean correct, int score, int maxScore,
@@ -162,11 +163,13 @@ public class QuizRepository {
 
     public List<AttemptRow> attempts(long questionId, int page, int size) {
         return jdbc.sql("""
-                        SELECT id, question_id, answer::text AS answer, correct, score, max_score, graded_by,
-                               criteria::text AS criteria, is_review, created_at
-                        FROM attempt WHERE question_id = :q ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset
+                        SELECT a.id, a.question_id, a.answer::text AS answer, a.correct, a.score, a.max_score,
+                               a.graded_by, a.criteria::text AS criteria, a.is_review, a.created_at
+                        FROM attempt a JOIN question q ON q.id = a.question_id JOIN quiz z ON z.id = q.quiz_id
+                        WHERE z.owner_id = :owner AND a.question_id = :q
+                        ORDER BY a.created_at DESC, a.id DESC LIMIT :limit OFFSET :offset
                         """)
-                .param("q", questionId).param("limit", size).param("offset", (long) page * size)
+                .param("owner", Owner.LOCAL).param("q", questionId).param("limit", size).param("offset", (long) page * size)
                 .query((rs, i) -> new AttemptRow(rs.getLong("id"), rs.getLong("question_id"), rs.getString("answer"),
                         rs.getBoolean("correct"), rs.getInt("score"), rs.getInt("max_score"),
                         rs.getString("graded_by"), rs.getString("criteria"), rs.getBoolean("is_review"),
@@ -175,14 +178,17 @@ public class QuizRepository {
     }
 
     public long countAttempts(long questionId) {
-        return jdbc.sql("SELECT count(*) FROM attempt WHERE question_id = :q").param("q", questionId)
+        return jdbc.sql("SELECT count(*) FROM attempt a JOIN question q ON q.id = a.question_id "
+                        + "JOIN quiz z ON z.id = q.quiz_id WHERE z.owner_id = :owner AND a.question_id = :q")
+                .param("owner", Owner.LOCAL).param("q", questionId)
                 .query(Long.class).single();
     }
 
     private QuizRow mapQuiz(ResultSet rs, int i) throws SQLException {
         long id = rs.getLong("id");
-        List<Long> docs = jdbc.sql("SELECT document_id FROM quiz_document WHERE quiz_id = :q ORDER BY position")
-                .param("q", id).query(Long.class).list();
+        List<Long> docs = jdbc.sql("SELECT qd.document_id FROM quiz_document qd JOIN quiz z ON z.id = qd.quiz_id "
+                        + "WHERE z.owner_id = :owner AND qd.quiz_id = :q ORDER BY qd.position")
+                .param("owner", Owner.LOCAL).param("q", id).query(Long.class).list();
         return new QuizRow(id, rs.getString("difficulty"), Arrays.asList(rs.getString("types").split(",")),
                 rs.getString("topic"), rs.getInt("requested_count"), rs.getInt("created_count"),
                 rs.getInt("discarded_count"), rs.getString("discard_reasons"), rs.getString("model_mode"),
