@@ -100,7 +100,7 @@
 | documentTitle | string | Y | 생성 당시 자료 제목 스냅숏 |
 | page | int \| null | N | PDF 1부터 시작하는 페이지 번호. PDF 외에는 null |
 | headingPath | string \| null | N | Markdown 제목 경로(`"1장 프로세스 > 1.2 스케줄링"`). 그 외 null |
-| quote | string | Y | 청크 원문 안에 실제로 있는 인용문, 5~200자 |
+| quote | string | Y | 청크 원문에 있는 인용문을 R12 방식으로 정규화(NFKC, 연속 공백 → 공백 하나, 앞뒤 공백 제거)한 문자열, 5~200자. 정규화한 청크 원문의 부분 문자열이다. 줄을 넘는 인용문은 원문의 줄바꿈이 공백이 되므로, 화면은 양쪽을 같은 방식으로 정규화해 원문 구간을 찾는다 |
 
 ### 3.3 자료
 
@@ -433,10 +433,11 @@
 
 | 명령 | 동작 |
 |---|---|
-| `/study-buddy:summary <파일> [한장\|상세]` | 같은 해시 자료가 있으면 그 자료, 없으면 `add_document` 후 `create_summary` |
-| `/study-buddy:jokbo <파일>` | 위와 같이 자료 확보 후 `create_cheatsheet` |
-| `/study-buddy:quiz <파일> [개수] [유형] [난이도]` | 자료 확보 후 `create_quiz`, 한 문제씩 내고 `submit_answer`로 채점 |
-| `/study-buddy:review` | `list_due_reviews` 후 한 문제씩 `submit_answer` |
+| `/study-buddy:docs [등록\|목록\|검색] [파일… \| 검색어]` | 자료 등록(`add_document`), 목록·처리 상태(`list_documents`), 자료 안 검색(`search_chunks`). 삭제 도구는 없다(웹 화면·REST로 안내) |
+| `/study-buddy:summary <파일…> [한장\|상세]` | 같은 해시 자료가 있으면 그 자료, 없으면 `add_document` 후 `create_summary`(저장된 SUMMARY 양식이 있으면 `list_templates`로 보여 주고 어떤 양식으로 할지 묻는다) |
+| `/study-buddy:jokbo <파일…> [양식 이름]` | 위와 같이 자료 확보 후 `create_cheatsheet`(양식 이름이 없고 저장된 CHEATSHEET 양식이 있으면 어떤 양식으로 할지 묻는다) |
+| `/study-buddy:quiz <파일…> [개수] [유형] [난이도] [주제]` | 자료 확보 후 `create_quiz`(주제가 있으면 `topic`, R24), 한 문제씩 내고 `submit_answer`로 채점 |
+| `/study-buddy:review [개수]` | `list_due_reviews` 후 한 문제씩 `submit_answer` |
 
 스킬은 문제를 낼 때 정답을 미리 보여 주지 않는다. 스킬 기본값: 개수 5, 유형 객관식+단답, 난이도 보통, 요약 모드 한 장(가정).
 
@@ -473,7 +474,11 @@
 UPLOADED --처리 시작--> PROCESSING --성공--> READY
                               \--실패--> FAILED
 ```
-- 다른 전이는 없다. READY, FAILED는 끝 상태다. 서버 재시작 시 UPLOADED/PROCESSING으로 남은 자료는 PROCESSING부터 다시 처리할 원본이 없으므로 FAILED(`TEXT_EXTRACTION_FAILED`)로 바꾼다(가정, Q6과 연관).
+- 다른 전이는 없다. READY, FAILED는 끝 상태다.
+- 끊긴 처리 정리(Q6): 원본을 보관하지 않으므로 처리하던 프로세스가 사라진 UPLOADED/PROCESSING 자료는 다시 처리할 수 없어 FAILED(`TEXT_EXTRACTION_FAILED`)로 바꾼다. 웹 서버와 MCP 서버가 같은 DB를 함께 쓸 수 있어 생존 신호로 판단한다.
+  - 자료를 맡은 프로세스는 처리를 예약한 때부터 끝날 때까지 `study-buddy.ingest.heartbeat`(기본 1분)마다 그 자료의 `updated_at`을 갱신한다. 대기열에서 차례를 기다리는 UPLOADED 자료, 첫 사용 때 임베딩 모델을 내려받는 동안의 자료도 포함한다.
+  - 정리는 기동 직후와 heartbeat마다 돈다. `updated_at`이 `study-buddy.ingest.stale-after`(기본 3분)보다 오래된 UPLOADED/PROCESSING 자료만 바꾸고, 그 프로세스가 지금 맡은 자료는 건너뛴다.
+  - 따라서 대기열에 오래 머문 정상 자료는 FAILED가 되지 않는다. 재시작 전에 끊긴 자료는 마지막 생존 신호로부터 stale-after가 지나면(기동 직후, 늦어도 그 시간 안에) FAILED가 된다.
 
 ### 4.2 document_chunk
 
@@ -487,9 +492,15 @@ UPLOADED --처리 시작--> PROCESSING --성공--> READY
 | content | TEXT | NOT NULL |
 | char_count | INT | NOT NULL |
 | embedding | VECTOR(384) | NOT NULL |
+| section_seq | INT | NOT NULL. 요약 섹션(R18) 순번(자료 안에서 0부터) |
+| section_title | VARCHAR(1000) | NOT NULL. 섹션 제목(Markdown 1~2단계 제목, PDF 1단계 북마크, `"p.1–10"`, `"본문"`, `"머리말"`) |
+| section_path | VARCHAR(1000) | NULL. 섹션의 제목 경로(Markdown), 그 외 null |
 | created_at | TIMESTAMPTZ | NOT NULL |
 
-인덱스: `UNIQUE (document_id, seq)`, `USING hnsw (embedding vector_cosine_ops)`.
+- `page` ≥ 1, `seq` ≥ 0 CHECK 제약이 있다.
+- `section_*`는 원본 파일을 보관하지 않으므로(Q6) 요약 섹션(R18, PDF 북마크 포함)을 등록 시점에 계산해 두는 보조 컬럼이다.
+
+인덱스: `UNIQUE (document_id, seq)`, `USING hnsw (embedding vector_cosine_ops)`. 검색 SQL(R9)은 `ORDER BY embedding <=> 질의 LIMIT n` 형태로 이 인덱스를 쓸 수 있게 하고, 자료 조건은 반복 인덱스 스캔(`hnsw.iterative_scan`), 최소 점수·동점 정렬은 바깥 쿼리에서 적용한다. 청크가 적으면 플래너가 전체 비교(정확 검색)를 고른다.
 
 ### 4.3 template
 
@@ -625,7 +636,7 @@ ACTIVE / MASTERED --오답--> ACTIVE(box 1)
 
 ### 검색
 
-- **R9 검색.** 점수 = 코사인 유사도 = `1 - (embedding <=> query)`. READY 자료만, `documentIds`가 있으면 그 안에서. 점수 내림차순, 같으면 chunkId 오름차순. `study-buddy.search.min-score`(기본 0.80) 미만은 제외(가정, Q2). 결과 0건이면 200과 빈 `items`.
+- **R9 검색.** 점수 = 코사인 유사도 = `1 - (embedding <=> query)`. READY 자료만, `documentIds`가 있으면 그 안에서. 점수 내림차순, 같으면 chunkId 오름차순. `study-buddy.search.min-score`(기본 0.85, 근거 `eval/results.md`, 8장 Q2) 미만은 제외. 결과 0건이면 200과 빈 `items`.
 
 ### 생성 공통 (요약본·족보·연습문제)
 
@@ -692,7 +703,7 @@ ACTIVE / MASTERED --오답--> ACTIVE(box 1)
 
 - **R23 입력 제약.** 3.8 표 그대로. `count` 0, 21 → 400 `VALIDATION_FAILED`.
 - **R24 근거 청크 선택.**
-  - `topic`이 있으면 R9 검색(topK 20, min-score 0.80). 0건이면 422 `NOT_IN_SOURCE`(모델 호출 없음).
+  - `topic`이 있으면 R9 검색(topK 20, 설정 min-score 기본 0.85). 0건이면 422 `NOT_IN_SOURCE`(모델 호출 없음).
   - 없으면 입력 자료의 전체 청크(자료 순서, seq 순)에서 균등 간격으로 최대 20개를 고른다: 전체 N개일 때 i번째(0부터) = `floor(i × N / min(N,20))`.
 - **R25 유형 배분.** `types` 순서대로 돌아가며 배정한다. 예: count 5, [MULTIPLE_CHOICE, SHORT_ANSWER] → 객관식 3, 단답 2. 보충(R29) 때도 모자란 유형만 같은 방식으로 다시 요청한다.
 - **R26 구조 검증.** 하나라도 어기면 후보를 버리고 사유 `STRUCTURE`.
@@ -768,7 +779,7 @@ ACTIVE / MASTERED --오답--> ACTIVE(box 1)
 - **AC14 (R6)** Given 1페이지에 1,200자, 2페이지에 30자인 PDF When 처리 Then 모든 청크 `charCount` ≤ 500, 어느 청크도 1페이지와 2페이지 글을 함께 담지 않고, 2페이지 청크는 정확히 1개, `seq`는 0부터 빈틈없음.
 - **AC15 (R6)** Given 1페이지에 1,200자(문장 여러 개) When 처리 Then 같은 페이지의 연속 청크 k, k+1에서 청크 k의 끝 50자가 청크 k+1의 앞 50자와 같다.
 - **AC16 (R7)** Given 처리 중 네트워크 요청을 감시 When 자료를 처리하고 검색 Then 임베딩 모델 캐시가 있는 상태에서 외부 호스트로의 요청이 0건이고, 저장된 임베딩의 차원은 384, L2 노름은 1 ± 0.001.
-- **AC17 (R9)** Given READY 자료 2개 When `GET /api/search?q=교착상태 조건&documentIds=12&topK=3` Then `items` ≤ 3개, 모두 `documentId` = 12, `score` 내림차순, 모두 `score` ≥ 0.80.
+- **AC17 (R9)** Given READY 자료 2개 When `GET /api/search?q=교착상태 조건&documentIds=12&topK=3` Then `items` ≤ 3개, 모두 `documentId` = 12, `score` 내림차순, 모두 `score` ≥ 0.85(설정 min-score, 8장 Q2·`eval/results.md`).
 - **AC18 (R9)** Given topK = 0 또는 21 When 검색 Then 400 `VALIDATION_FAILED`. Given q = `"   "` Then 400 `VALIDATION_FAILED`.
 - **AC19 (R8)** Given 자료 12로 만든 요약 7 When `DELETE /api/documents/12` Then 204, 자료 12의 청크 0개, `GET /api/summaries/7`은 200이고 근거의 `documentTitle`, `page`, `quote`가 그대로이며, 근거의 `chunkId`로 `GET /api/chunks/{chunkId}` 하면 404 `CHUNK_NOT_FOUND`.
 
@@ -804,7 +815,7 @@ ACTIVE / MASTERED --오답--> ACTIVE(box 1)
 
 - **AC42 (R23)** Given count = 0 또는 21, types = [], types 중복, difficulty `"VERY_HARD"` When 생성 Then 각각 400 `VALIDATION_FAILED`. count = 1, 20은 통과한다.
 - **AC43 (R25)** Given count 5, types [MULTIPLE_CHOICE, SHORT_ANSWER], 모델(목)이 모두 유효 When 생성 Then 객관식 3, 단답 2, `seq` 1~5.
-- **AC44 (R24)** Given topic `"양자역학"`, 자료는 운영체제 내용이라 검색 점수가 모두 0.80 미만 When 생성 Then 422 `NOT_IN_SOURCE`, 모델 호출 0회, 퀴즈 행 0개.
+- **AC44 (R24)** Given topic `"양자역학"`, 자료는 운영체제 내용이라 검색 점수가 모두 0.85(설정 min-score) 미만 When 생성 Then 422 `NOT_IN_SOURCE`, 모델 호출 0회, 퀴즈 행 0개.
 - **AC45 (R24)** Given topic 없음, 자료 청크 50개 When 생성 Then 모델에 넣는 청크는 seq 0, 2, 5, 7, 10, …(공식 `floor(i×50/20)`, i=0..19) 20개.
 - **AC46 (R26)** Given 모델(목) 후보 객관식 보기 3개 / 보기 4개 중 2개가 정규화 후 같음 / correctIndex 4 / 서술형 기준 합계 9 When 검증 Then 각각 버려지고 `discardReasons.STRUCTURE`에 센다.
 - **AC47 (R27)** Given 후보의 유일한 근거 quote가 원문에 없음 When 검증 Then 버려지고 `discardReasons.CITATION` +1.
@@ -852,7 +863,7 @@ ACTIVE / MASTERED --오답--> ACTIVE(box 1)
 ## 7. 열린 질문
 
 - **Q1 Claude 모델 이름.** REAL 모드에서 쓸 모델 ID와 생성·검증·채점에 같은 모델을 쓸지. (가정: 설정값 하나 `study-buddy.ai.chat-model`, 명세에는 고정하지 않음)
-- **Q2 검색 최소 점수 0.80.** e5 계열은 유사도가 높게 몰리는 편이라 0.80이 적절한지 실제 자료로 조정 필요. topic 출제의 "자료에 없음" 판정에 직접 영향.
+- **Q2 검색 최소 점수.** 처음 가정은 0.80. e5 계열은 유사도가 높게 몰리는 편이라 실제 자료로 조정이 필요했다. topic 출제의 "자료에 없음" 판정에 직접 영향. → 평가(`eval/results.md`)로 0.85로 정함(8장).
 - **Q3 생성 처리 방식.** 큰 자료의 요약·족보는 모델 호출이 수십 번이라 동기 요청이 수 분 걸릴 수 있다. MVP는 동기(가정). 비동기 작업 + 진행률이 필요한지.
 - **Q4 PDF 장·절 판정.** 북마크가 없을 때 10페이지 단위로 자르는 것으로 충분한지, 본문 제목 글꼴 크기 등으로 추정해야 하는지.
 - **Q5 자료 삭제 후 결과물.** 근거 스냅숏을 남기고 결과물을 유지(가정)할지, 함께 삭제할지, 결과물이 있으면 삭제를 막을지.
@@ -871,11 +882,11 @@ ACTIVE / MASTERED --오답--> ACTIVE(box 1)
 | 질문 | 결정 |
 |---|---|
 | Q1 모델 | 설정값 `study-buddy.ai.model`(기본 `claude-sonnet-5-5`). 생성·검증·채점에 같은 모델 |
-| Q2 검색 최소 점수 | **0.85**로 올린다(설정값 `study-buddy.search.min-score`). 평가셋(`eval/`, 답 있는 질문 40 + 답 없는 질문 20, 70/30 분할)에서 0.80은 답 없는 질문의 80%를 통과시켰고(오수락 16/20), 0.85는 오수락 0/20에 답 있는 질문 재현율 82.5%(held-out 83.3%). "자료에 없으면 없다고 한다"를 우선해 거부 쪽을 택했다. 두 분포가 0.843~0.845에서 맞닿아 있어 단일 임계값으로는 여유가 거의 없다. 1위 점수의 두드러짐(lift)을 더한 규칙은 held-out에서 1문항만 나아져 채택하지 않았다. R9·AC17·AC44의 0.80은 이 값으로 읽는다. 결과: `eval/results.md` |
+| Q2 검색 최소 점수 | **0.85**로 올린다(설정값 `study-buddy.search.min-score`). 평가셋(`eval/`, 답 있는 질문 40 + 답 없는 질문 20, 70/30 분할)에서 0.80은 답 없는 질문의 80%를 통과시켰고(오수락 16/20), 0.85는 오수락 0/20에 답 있는 질문 재현율 82.5%(held-out 83.3%). "자료에 없으면 없다고 한다"를 우선해 거부 쪽을 택했다. 두 분포가 0.843~0.845에서 맞닿아 있어 단일 임계값으로는 여유가 거의 없다. 1위 점수의 두드러짐(lift)을 더한 규칙은 held-out에서 1문항만 나아져 채택하지 않았다. R9·R24·AC17·AC44는 이 값(0.85)으로 고쳐 적었다. 결과: `eval/results.md` |
 | Q3 동기/비동기 | 동기 처리 (MVP) |
 | Q4 북마크 없는 PDF | 10페이지 단위 |
 | Q5 자료 삭제 | 결과물은 남긴다. 근거는 생성 시점의 인용문 사본을 갖고 있으므로 그대로 보여 준다 |
-| Q6 원본 보관 | 보관하지 않는다. 처리 중 재시작으로 끊긴 자료는 `FAILED`로 표시하고 다시 올리게 한다 |
+| Q6 원본 보관 | 보관하지 않는다. 처리 중 재시작으로 끊긴 자료는 `FAILED`로 표시하고 다시 올리게 한다. 판단은 생존 신호(heartbeat 1분, stale-after 3분)로 한다. 대기 중인 자료는 FAILED가 되지 않는다(4.1) |
 | Q7 서술형 | 10점 중 6점 이상 정답, 부분 점수는 점수만 기록 |
 | Q8 간격 반복 | 라이트너 5상자 |
 | Q9 청크 크기 | 500자/겹침 50자 유지, 설정값 |
