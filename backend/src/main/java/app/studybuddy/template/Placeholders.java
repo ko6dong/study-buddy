@@ -14,7 +14,11 @@ import app.studybuddy.common.ErrorCode;
 /** 양식 자리표시자 {{이름}} (R21). */
 public final class Placeholders {
 
-    static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{\\s*([^{}]*?)\\s*\\}\\}");
+    /**
+     * {{ 와 }} 사이(중괄호 없음)를 통째로 잡고 앞뒤 공백은 {@link #name(Matcher)} 에서 뗀다.
+     * 예전 식 \{\{\s*([^{}]*?)\s*\}\} 는 "{{" 뒤 공백이 길면 세제곱 시간이 걸렸다(ReDoS). 이 식은 선형이다.
+     */
+    static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{([^{}]*)\\}\\}");
 
     private Placeholders() {
     }
@@ -23,9 +27,28 @@ public final class Placeholders {
         List<String> out = new ArrayList<>();
         Matcher m = PLACEHOLDER.matcher(content);
         while (m.find()) {
-            out.add(m.group(1));
+            out.add(name(m));
         }
         return out;
+    }
+
+    /** 자리표시자 이름: 안쪽 글자에서 앞뒤 공백(\s: 공백·탭·줄바꿈 등)을 뗀 것. */
+    static String name(Matcher m) {
+        String s = m.group(1);
+        int start = 0;
+        int end = s.length();
+        while (start < end && isRegexSpace(s.charAt(start))) {
+            start++;
+        }
+        while (end > start && isRegexSpace(s.charAt(end - 1))) {
+            end--;
+        }
+        return s.substring(start, end);
+    }
+
+    /** java.util.regex 의 \s (UNICODE_CHARACTER_CLASS 없이) */
+    private static boolean isRegexSpace(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\f' || c == '\r';
     }
 
     /** kind 에 없는 자리표시자, 내용 자리표시자 없음 → TEMPLATE_INVALID */

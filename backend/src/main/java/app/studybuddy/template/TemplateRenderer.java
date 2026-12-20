@@ -25,7 +25,7 @@ public final class TemplateRenderer {
         boolean hasSources = false;
         while (m.find()) {
             out.append(template, last, m.start());
-            String name = m.group(1);
+            String name = Placeholders.name(m);
             switch (name) {
                 case "title" -> out.append(MarkdownText.inline(title));
                 case "generatedAt" -> out.append(generatedAt.toString());

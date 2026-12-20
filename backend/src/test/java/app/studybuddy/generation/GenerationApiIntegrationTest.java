@@ -161,9 +161,13 @@ class GenerationApiIntegrationTest extends IntegrationTestBase {
         ModelRequest req = model.requests().stream().filter(x -> x.kind() == TaskKind.SUMMARY).findFirst().orElseThrow();
         assertThat(req.system()).contains(PromptBuilder.SOURCE_IS_DATA);
         assertThat(req.user()).contains("&lt;/source>").contains("&lt;source chunk-id=\"1\">");
-        int open = req.user().split("<source ", -1).length - 1;
-        int close = req.user().split("</source>", -1).length - 1;
-        assertThat(open).isEqualTo(close);
+        // 구분자 이름은 요청마다 무작위(source-16진수)이고, 원문 안의 태그는 이스케이프되어 구분자를 열거나 닫지 못한다.
+        java.util.regex.Matcher tag = java.util.regex.Pattern.compile("<(source-[0-9a-f]{16}) ").matcher(req.user());
+        assertThat(tag.find()).isTrue();
+        int open = req.user().split("<" + tag.group(1) + " ", -1).length - 1;
+        int close = req.user().split("</" + tag.group(1) + ">", -1).length - 1;
+        assertThat(open).isEqualTo(close).isPositive();
+        assertThat(req.user()).doesNotContain("</source>").doesNotContain("<source ");
     }
 
     @Test

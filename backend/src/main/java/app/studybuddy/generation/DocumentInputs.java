@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import app.studybuddy.common.ApiException;
 import app.studybuddy.common.ErrorCode;
 import app.studybuddy.common.FieldErrors;
+import app.studybuddy.config.StudyBuddyProperties;
 import app.studybuddy.document.DocumentRepository;
 import app.studybuddy.document.DocumentRow;
 import app.studybuddy.document.DocumentStatus;
@@ -21,9 +22,26 @@ import org.springframework.stereotype.Component;
 public class DocumentInputs {
 
     private final DocumentRepository documents;
+    private final int maxCalls;
+    private final int maxChunks;
 
-    public DocumentInputs(DocumentRepository documents) {
+    public DocumentInputs(DocumentRepository documents, StudyBuddyProperties props) {
         this.documents = documents;
+        this.maxCalls = props.ai().maxCallsPerRequest();
+        this.maxChunks = props.ai().maxChunksPerRequest();
+    }
+
+    /**
+     * 비용 상한: 모델을 부르기 전에 이 요청에 필요한 모델 호출 수(재시도 제외)와 넣을 청크 수를 확인한다.
+     * 넘으면 422 GENERATION_TOO_LARGE. 한 호출은 형식 오류·일시 오류로 최대 6번까지 다시 불릴 수 있다(ModelInvoker).
+     */
+    public void checkBudget(int calls, int chunkCount) {
+        if (calls > maxCalls || chunkCount > maxChunks) {
+            throw new ApiException(ErrorCode.GENERATION_TOO_LARGE,
+                    "자료가 너무 많아 한 번에 만들 수 없습니다: 모델 호출 " + calls + "회(최대 " + maxCalls + "회), 청크 "
+                            + chunkCount + "개(최대 " + maxChunks + "개)가 필요합니다. 자료 수를 줄이거나 나눠서 요청하세요.",
+                    Map.of("requiredCalls", calls, "maxCalls", maxCalls, "chunkCount", chunkCount, "maxChunks", maxChunks));
+        }
     }
 
     /** 요청 순서대로 READY 자료를 돌려준다. */

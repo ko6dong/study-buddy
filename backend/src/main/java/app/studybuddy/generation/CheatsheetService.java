@@ -85,6 +85,7 @@ public class CheatsheetService {
         for (DocumentRow d : docs) {
             all.addAll(chunks.listAllByDocument(d.id()));
         }
+        inputs.checkBudget((all.size() + CHUNKS_PER_CALL - 1) / CHUNKS_PER_CALL, all.size());
         List<Batch> batches = new ArrayList<>();
         for (int from = 0, index = 0; from < all.size(); from += CHUNKS_PER_CALL, index++) {
             List<ChunkRow> batch = all.subList(from, Math.min(all.size(), from + CHUNKS_PER_CALL));

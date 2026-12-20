@@ -76,11 +76,25 @@ public class SummaryService {
         Mode mode = req.mode();
         int perSection = mode == Mode.ONE_PAGE ? ONE_PAGE_PER_SECTION : DETAILED_PER_SECTION;
 
-        List<Section> sections = new ArrayList<>();
-        int dropped = 0;
+        // 모델을 부르기 전에 호출 수·청크 수를 센다 (비용 상한).
+        Map<Long, Map<Integer, List<ChunkRow>>> byDoc = new LinkedHashMap<>();
+        int plannedCalls = 0;
+        int chunkCount = 0;
         for (DocumentRow doc : docs) {
             Map<Integer, List<ChunkRow>> bySection = chunks.listAllByDocument(doc.id()).stream()
                     .collect(Collectors.groupingBy(ChunkRow::sectionSeq, LinkedHashMap::new, Collectors.toList()));
+            byDoc.put(doc.id(), bySection);
+            for (List<ChunkRow> sectionChunks : bySection.values()) {
+                plannedCalls += (sectionChunks.size() + CHUNKS_PER_CALL - 1) / CHUNKS_PER_CALL;
+                chunkCount += sectionChunks.size();
+            }
+        }
+        inputs.checkBudget(plannedCalls, chunkCount);
+
+        List<Section> sections = new ArrayList<>();
+        int dropped = 0;
+        for (DocumentRow doc : docs) {
+            Map<Integer, List<ChunkRow>> bySection = byDoc.get(doc.id());
             for (List<ChunkRow> sectionChunks : bySection.values()) {
                 String title = sectionChunks.get(0).sectionTitle();
                 List<Statement> statements = new ArrayList<>();
