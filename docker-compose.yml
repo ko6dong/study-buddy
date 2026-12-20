@@ -1,0 +1,21 @@
+# 로컬 개발용 PostgreSQL 17 + pgvector. 127.0.0.1 에만 열린다.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: study-buddy-db
+    environment:
+      POSTGRES_DB: studybuddy
+      POSTGRES_USER: studybuddy
+      POSTGRES_PASSWORD: ${STUDY_BUDDY_DB_PASSWORD:-studybuddy}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - study-buddy-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studybuddy -d studybuddy"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  study-buddy-db:

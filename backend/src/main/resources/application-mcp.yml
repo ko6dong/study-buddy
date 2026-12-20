@@ -1,0 +1,23 @@
+# Claude Code 용 stdio MCP 서버. stdout 은 MCP 프로토콜 전용이므로 웹 서버·배너·콘솔 로그를 모두 끈다.
+spring:
+  main:
+    web-application-type: none
+    banner-mode: off
+    log-startup-info: false
+  ai:
+    mcp:
+      server:
+        enabled: true
+        name: study-buddy
+        version: 0.1.0
+        type: SYNC
+        stdio: true
+        # 자료 처리(최대 300초)와 생성이 오래 걸릴 수 있다.
+        request-timeout: 15m
+        instructions: >-
+          study-buddy: 공부 자료(PDF/MD/TXT)를 등록하고 근거가 달린 요약본, 족보, 연습문제를 만들고 채점·복습한다.
+          문제를 낼 때 정답은 submit_answer 결과로만 확인한다.
+
+logging:
+  file:
+    name: ${STUDY_BUDDY_LOG_FILE:${user.home}/.study-buddy/logs/study-buddy-mcp.log}
