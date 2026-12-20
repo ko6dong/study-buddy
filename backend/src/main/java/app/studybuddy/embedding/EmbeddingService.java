@@ -18,6 +18,10 @@ public interface EmbeddingService {
 
     String modelName();
 
+    /** 모델 파일을 미리 읽는다(처음이면 내려받기). 자료 처리 시간 한도에서 이 시간은 뺀다. */
+    default void warmUp() {
+    }
+
     /** 모델이 쓸 수 있는 최대 토큰 수 */
     default int maxTokens() {
         return 512;

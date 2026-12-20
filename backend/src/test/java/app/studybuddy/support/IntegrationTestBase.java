@@ -32,6 +32,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 실제 임베딩(e5) 검사는 RealEmbeddingIntegrationTest 가 모델 캐시가 있을 때만 한다.
  */
 @SpringBootTest(classes = StudyBuddyApplication.class, properties = {
+        "server.port=8080",
+        // 20MB 짜리 TXT 로 대기·취소를 확인하는 테스트가 있어 글자 수 한도만 넉넉히 둔다 (한도 자체는 따로 확인).
+        "study-buddy.ingest.max-chars=25000000",
         "study-buddy.ai.mode=fake",
         "study-buddy.embedding.provider=hash",
         "study-buddy.search.min-score=0.30",

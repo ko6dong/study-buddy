@@ -13,6 +13,7 @@ import app.studybuddy.common.PageResponse;
 import app.studybuddy.common.TimeSource;
 import app.studybuddy.config.StudyBuddyProperties;
 
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -96,8 +97,14 @@ public class DocumentService {
         tracker.register(id);
         try {
             ingestor.processAsync(id, kind, bytes);
+        } catch (TaskRejectedException e) {
+            // 대기열이 가득 참: 등록을 되돌리고(행 삭제) 503 으로 알린다. 원본 바이트는 메모리에만 있었다.
+            tracker.unregister(id);
+            documents.delete(id);
+            throw new ApiException(ErrorCode.INGEST_BUSY,
+                    "처리를 기다리는 자료가 너무 많습니다. 잠시 뒤 다시 올려 주세요.", Map.of());
         } catch (RuntimeException e) {
-            // 대기열이 가득 차 예약하지 못한 경우: 원본이 없으므로 FAILED 로 둔다.
+            // 그 밖에 예약하지 못한 경우: 원본이 없으므로 FAILED 로 둔다.
             tracker.unregister(id);
             documents.markFailed(id, FailureCode.TEXT_EXTRACTION_FAILED, null, time.now());
             throw e;
@@ -123,7 +130,9 @@ public class DocumentService {
         return new PageResponse<>(items, page, size, documents.count(status));
     }
 
+    /** 처리 중인 자료면 처리도 멈춘다(취소 표시 → 다음 확인 지점에서 DB 에 쓰지 않고 끝남). */
     public void delete(long id) {
+        tracker.cancel(id);
         if (!documents.delete(id)) {
             throw ApiException.notFound(ErrorCode.DOCUMENT_NOT_FOUND, "자료", id);
         }

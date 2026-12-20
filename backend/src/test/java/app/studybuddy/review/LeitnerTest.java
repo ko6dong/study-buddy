@@ -71,7 +71,7 @@ class LeitnerTest {
     @Test
     void ac70_todayUsesSeoulZone() {
         Clock clock = Clock.fixed(Instant.parse("2026-12-20T15:30:00Z"), ZoneOffset.UTC);
-        StudyBuddyProperties props = new StudyBuddyProperties("Asia/Seoul", null, null, null, null, null, null, null);
+        StudyBuddyProperties props = new StudyBuddyProperties("Asia/Seoul", null, null, null, null, null, null, null, null);
         LocalDate today = new TimeSource(clock, props).today();
         assertThat(today).isEqualTo(d("2026-12-21"));
         assertThat(Leitner.apply(Optional.empty(), false, today).get().dueDate()).isEqualTo(d("2026-12-22"));

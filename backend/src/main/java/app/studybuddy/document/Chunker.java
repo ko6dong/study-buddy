@@ -43,9 +43,16 @@ public final class Chunker {
     }
 
     public List<ChunkDraft> chunk(List<SourceUnit> units) {
+        return chunk(units, () -> {
+        });
+    }
+
+    /** checkpoint 는 단위·청크마다 불린다. 취소·시간 초과면 예외를 던져 멈추게 한다. */
+    public List<ChunkDraft> chunk(List<SourceUnit> units, Runnable checkpoint) {
         List<ChunkDraft> out = new ArrayList<>();
         for (SourceUnit unit : units) {
-            List<String> contents = chunkUnit(unit.text());
+            checkpoint.run();
+            List<String> contents = chunkUnit(unit.text(), checkpoint);
             for (String c : contents) {
                 out.add(new ChunkDraft(out.size(), unit.page(), unit.headingPath(), c, cp(c),
                         unit.sectionSeq(), unit.sectionTitle(), unit.sectionPath()));
@@ -56,9 +63,15 @@ public final class Chunker {
 
     /** 한 단위의 청크 본문 목록 (겹침 포함). */
     List<String> chunkUnit(String text) {
+        return chunkUnit(text, () -> {
+        });
+    }
+
+    List<String> chunkUnit(String text, Runnable checkpoint) {
         Deque<String> bodies = new ArrayDeque<>(packBodies(text));
         List<String> out = new ArrayList<>();
         while (!bodies.isEmpty()) {
+            checkpoint.run();
             String body = bodies.pollFirst();
             String content = out.isEmpty() || overlap == 0
                     ? body

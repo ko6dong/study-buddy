@@ -9,32 +9,71 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.MemoryUsageSetting;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 
-/** 형식별 텍스트 추출과 섹션 판정 (R5, R18). */
+/**
+ * 형식별 텍스트 추출과 섹션 판정 (R5, R18).
+ * <p>
+ * 한도({@link Limits}): PDF 페이지 수, 추출 글자 수, PDFBox 메모리. 넘으면 {@link TooLargeException}.
+ * 압축 폭탄(작은 PDF 가 수억 글자로 풀리는 것)을 막으려고 PDF 글자는 페이지를 다 모으기 전에 글리프 단위로 센다.
+ * {@link Limits#checkpoint()} 는 페이지·글리프 묶음마다 불러 취소·시간 초과를 알린다.
+ */
+
 public final class TextExtractor {
 
     static final String PREFACE = "머리말";
     static final String BODY = "본문";
     static final int PDF_SECTION_PAGES = 10;
+    /** 제목·경로 길이 상한 (DB 컬럼 VARCHAR(1000)). 아주 긴 제목 줄 때문에 저장이 실패하지 않게 자른다. */
+    static final int TITLE_MAX = 200;
+    static final int PATH_MAX = 1000;
 
-    private static final Pattern ATX_HEADING = Pattern.compile("^ {0,3}(#{1,6})(?:[ \\t]+(.*?))?[ \\t]*$");
-    private static final Pattern CLOSING_HASHES = Pattern.compile("(?:^|[ \\t]+)#+$");
     private static final Pattern FENCE = Pattern.compile("^ {0,3}(`{3,}|~{3,})");
 
     private TextExtractor() {
     }
 
+    /**
+     * @param maxPages       PDF 최대 페이지 수
+     * @param maxChars       추출 글자(char) 수 상한. MD·TXT 는 디코딩한 글자 수, PDF 는 뽑은 글자 수
+     * @param pdfMemoryBytes PDFBox 스트림 캐시 메모리 상한
+     * @param checkpoint     취소·시간 초과면 예외를 던진다 (예외는 그대로 전파된다)
+     */
+    public record Limits(int maxPages, long maxChars, long pdfMemoryBytes, Runnable checkpoint) {
+        public static final Limits DEFAULT = new Limits(2000, 5_000_000L, 256L << 20, () -> {
+        });
+    }
+
+    /** 자료가 한도를 넘음 → FAILED DOCUMENT_TOO_LARGE. */
+    public static final class TooLargeException extends ExtractionException {
+        public TooLargeException(String message) {
+            super(message, null);
+        }
+    }
+
     public static ExtractedDocument extract(MediaKind kind, byte[] bytes) throws ExtractionException {
+        return extract(kind, bytes, Limits.DEFAULT);
+    }
+
+    public static ExtractedDocument extract(MediaKind kind, byte[] bytes, Limits limits) throws ExtractionException {
         return switch (kind) {
-            case PDF -> pdf(bytes);
-            case MARKDOWN -> markdown(utf8(bytes));
-            case TEXT -> text(utf8(bytes));
+            case PDF -> pdf(bytes, limits);
+            case MARKDOWN -> markdown(capped(utf8(bytes), limits));
+            case TEXT -> text(capped(utf8(bytes), limits));
         };
+    }
+
+    private static String capped(String s, Limits limits) throws TooLargeException {
+        if (s.length() > limits.maxChars()) {
+            throw new TooLargeException("text has " + s.length() + " chars (max " + limits.maxChars() + ")");
+        }
+        return s;
     }
 
     private static String utf8(byte[] bytes) throws ExtractionException {
@@ -83,15 +122,15 @@ public final class TextExtractor {
                 body.append(line).append('\n');
                 continue;
             }
-            Matcher hm = ATX_HEADING.matcher(line);
-            if (!hm.matches()) {
+            Heading h = atxHeading(line);
+            if (h == null) {
                 body.append(line).append('\n');
                 continue;
             }
             // 제목: 앞 구역을 닫는다.
             flush(units, body, currentPath, sectionSeq, sectionTitle, sectionPath);
-            int level = hm.group(1).length();
-            String title = hm.group(2) == null ? "" : CLOSING_HASHES.matcher(hm.group(2)).replaceAll("").strip();
+            int level = h.level();
+            String title = clip(h.title(), TITLE_MAX);
             stack[level - 1] = title;
             for (int i = level; i < 6; i++) {
                 stack[i] = null;
@@ -110,6 +149,78 @@ public final class TextExtractor {
         return new ExtractedDocument(units, null);
     }
 
+    record Heading(int level, String title) {
+    }
+
+    /**
+     * ATX 제목 줄이면 단계와 제목(닫는 # 과 앞뒤 공백 제거), 아니면 null.
+     * 예전 정규식 {@code ^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$} + 닫는 # 제거 {@code (?:^|[ \t]+)#+$} 와 결과가 같고,
+     * 줄을 한 번만 훑어 선형 시간이다 (긴 공백 줄로 수 초씩 걸리던 ReDoS 방지).
+     */
+    static Heading atxHeading(String line) {
+        int n = line.length();
+        int i = 0;
+        while (i < n && i < 3 && line.charAt(i) == ' ') {
+            i++;
+        }
+        int hashStart = i;
+        while (i < n && line.charAt(i) == '#') {
+            i++;
+        }
+        int level = i - hashStart;
+        if (level < 1 || level > 6) {
+            return null;
+        }
+        for (int k = i; k < n; k++) {
+            if (isRegexLineTerminator(line.charAt(k))) {
+                return null; // 예전 정규식의 '.' 이 받지 않던 문자
+            }
+        }
+        if (i == n) {
+            return new Heading(level, "");
+        }
+        if (!isSpaceOrTab(line.charAt(i))) {
+            return null; // "#제목", "#######"
+        }
+        int end = n;
+        while (end > i && isSpaceOrTab(line.charAt(end - 1))) {
+            end--;
+        }
+        int start = i;
+        while (start < end && isSpaceOrTab(line.charAt(start))) {
+            start++;
+        }
+        return new Heading(level, stripClosingHashes(line.substring(start, end)).strip());
+    }
+
+    /** 끝의 # 묶음이 전체이거나 앞에 공백·탭이 있으면 그 공백과 함께 뗀다. */
+    static String stripClosingHashes(String s) {
+        int end = s.length();
+        int j = end;
+        while (j > 0 && s.charAt(j - 1) == '#') {
+            j--;
+        }
+        if (j == end) {
+            return s;
+        }
+        if (j == 0) {
+            return "";
+        }
+        int k = j;
+        while (k > 0 && isSpaceOrTab(s.charAt(k - 1))) {
+            k--;
+        }
+        return k == j ? s : s.substring(0, k);
+    }
+
+    private static boolean isSpaceOrTab(char c) {
+        return c == ' ' || c == '\t';
+    }
+
+    private static boolean isRegexLineTerminator(char c) {
+        return c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029';
+    }
+
     private static void flush(List<SourceUnit> units, StringBuilder body, String path,
                               int sectionSeq, String sectionTitle, String sectionPath) {
         String text = body.toString();
@@ -119,6 +230,13 @@ public final class TextExtractor {
         }
     }
 
+    static String clip(String s, int maxCodePoints) {
+        if (s == null || s.codePointCount(0, s.length()) <= maxCodePoints) {
+            return s;
+        }
+        return s.substring(0, s.offsetByCodePoints(0, maxCodePoints - 1)).strip() + "\u2026";
+    }
+
     private static String join(String[] stack, int depth) {
         List<String> parts = new ArrayList<>();
         for (int i = 0; i < depth; i++) {
@@ -126,28 +244,44 @@ public final class TextExtractor {
                 parts.add(stack[i]);
             }
         }
-        return parts.isEmpty() ? null : String.join(" > ", parts);
+        return parts.isEmpty() ? null : clip(String.join(" > ", parts), PATH_MAX);
     }
 
     // ---- PDF ----
 
     static ExtractedDocument pdf(byte[] bytes) throws ExtractionException {
-        try (PDDocument doc = Loader.loadPDF(bytes)) {
+        return pdf(bytes, Limits.DEFAULT);
+    }
+
+    static ExtractedDocument pdf(byte[] bytes, Limits limits) throws ExtractionException {
+        CountingStripper stripper = null;
+        try (PDDocument doc = Loader.loadPDF(bytes, "", null, null,
+                MemoryUsageSetting.setupMainMemoryOnly(limits.pdfMemoryBytes()).streamCache)) {
             if (doc.isEncrypted()) {
                 throw new ExtractionException("encrypted PDF", null);
             }
             int pages = doc.getNumberOfPages();
+            if (pages > limits.maxPages()) {
+                throw new TooLargeException("PDF has " + pages + " pages (max " + limits.maxPages() + ")");
+            }
             List<PdfSection> sections = outlineSections(doc, pages);
             if (sections.isEmpty()) {
                 sections = fixedSections(pages);
             }
-            PDFTextStripper stripper = new PDFTextStripper();
+            stripper = new CountingStripper(limits);
             stripper.setSortByPosition(true);
             List<SourceUnit> units = new ArrayList<>();
+            long chars = 0;
             for (int p = 1; p <= pages; p++) {
+                checkpoint(limits);
                 stripper.setStartPage(p);
                 stripper.setEndPage(p);
                 String text = normalizeNewlines(stripper.getText(doc));
+                stripper.throwIfStopped();
+                chars += text.length();
+                if (chars > limits.maxChars()) {
+                    throw new TooLargeException("PDF text exceeds " + limits.maxChars() + " chars");
+                }
                 if (text.isBlank()) {
                     continue;
                 }
@@ -158,8 +292,84 @@ public final class TextExtractor {
             return new ExtractedDocument(units, pages);
         } catch (ExtractionException e) {
             throw e;
+        } catch (Aborted e) {
+            throw e.cause;
+        } catch (GlyphLimit e) {
+            throw new TooLargeException("PDF text exceeds " + limits.maxChars() + " chars");
         } catch (Exception e) {
+            if (stripper != null && stripper.stop != null) {
+                // PDFBox 가 중단 예외를 감싸거나 삼킨 경우
+                if (stripper.stop instanceof Aborted a) {
+                    throw a.cause;
+                }
+                throw new TooLargeException("PDF text exceeds " + limits.maxChars() + " chars");
+            }
             throw new ExtractionException("PDF extraction failed", e);
+        }
+    }
+
+    private static void checkpoint(Limits limits) {
+        try {
+            limits.checkpoint().run();
+        } catch (RuntimeException e) {
+            throw new Aborted(e);
+        }
+    }
+
+    /** checkpoint 가 던진 예외(취소·시간 초과)를 PDFBox 를 거쳐 그대로 꺼내기 위한 포장. */
+    private static final class Aborted extends RuntimeException {
+        final RuntimeException cause;
+
+        Aborted(RuntimeException cause) {
+            super(null, null, false, false);
+            this.cause = cause;
+        }
+    }
+
+    private static final class GlyphLimit extends RuntimeException {
+        GlyphLimit() {
+            super(null, null, false, false);
+        }
+    }
+
+    /**
+     * 글리프를 쌓는 동안 센다. 한 페이지에 수백만 글리프가 있는 압축 폭탄도 페이지 텍스트를 다 만들기 전에 멈춘다.
+     * 4096 글리프마다 checkpoint 를 부른다.
+     */
+    private static final class CountingStripper extends PDFTextStripper {
+        private final Limits limits;
+        private long glyphs;
+        RuntimeException stop;
+
+        CountingStripper(Limits limits) {
+            this.limits = limits;
+        }
+
+        @Override
+        protected void processTextPosition(TextPosition text) {
+            if (stop != null) {
+                throw stop;
+            }
+            glyphs++;
+            if (glyphs > limits.maxChars()) {
+                stop = new GlyphLimit();
+                throw stop;
+            }
+            if ((glyphs & 4095) == 0) {
+                try {
+                    checkpoint(limits);
+                } catch (Aborted a) {
+                    stop = a;
+                    throw a;
+                }
+            }
+            super.processTextPosition(text);
+        }
+
+        void throwIfStopped() {
+            if (stop != null) {
+                throw stop;
+            }
         }
     }
 
@@ -191,7 +401,7 @@ public final class TextExtractor {
                 if (index < 0) {
                     continue;
                 }
-                String title = item.getTitle() == null || item.getTitle().isBlank() ? "(제목 없음)" : item.getTitle().strip();
+                String title = item.getTitle() == null || item.getTitle().isBlank() ? "(제목 없음)" : clip(item.getTitle().strip(), TITLE_MAX);
                 byPage.putIfAbsent(index + 1, title);
             }
         } catch (Exception e) {

@@ -22,6 +22,8 @@ export const FAILURE_LABEL: Record<string, string> = {
   TEXT_EXTRACTION_FAILED: '텍스트를 뽑지 못했습니다 (암호화·손상 PDF 등)',
   EMPTY_DOCUMENT: '글자가 없는 자료입니다 (스캔 PDF 등)',
   EMBEDDING_FAILED: '임베딩에 실패했습니다',
+  DOCUMENT_TOO_LARGE: '자료가 너무 큽니다 (페이지·글자 수 한도 초과)',
+  PROCESSING_TIMEOUT: '처리 시간이 너무 오래 걸려 멈췄습니다',
 }
 
 export const TYPE_LABEL: Record<string, string> = {

@@ -12,12 +12,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class AiConfigTest {
 
-    private static final String KEY = "sk-ant-test-0123456789abcdef";
+    private static final String KEY = "test-key-not-real";
 
     private static StudyBuddyProperties props(String mode) {
         return new StudyBuddyProperties("Asia/Seoul", new StudyBuddyProperties.Upload(20_971_520), null, null,
-                new StudyBuddyProperties.Ai(mode, "claude-sonnet-5-5", java.time.Duration.ofSeconds(60), 8192),
-                null, null, null);
+                new StudyBuddyProperties.Ai(mode, "claude-sonnet-5-5", java.time.Duration.ofSeconds(60), 8192, 20, 800),
+                null, null, null, null);
     }
 
     private static String statusJson(ChatGateway g) {

@@ -53,6 +53,9 @@ study-buddy:
     model: claude-sonnet-5-5
     timeout: 60s
     max-tokens: 8192
+    # 비용 상한: 요약본·족보 한 요청의 모델 호출 수(재시도 제외)·청크 수. 넘으면 422 GENERATION_TOO_LARGE.
+    max-calls-per-request: 20
+    max-chunks-per-request: 800
   embedding:
     # onnx: 로컬 multilingual-e5-small. hash: 테스트 전용 가짜 임베딩(의미 검색 아님).
     provider: onnx
@@ -65,3 +68,13 @@ study-buddy:
     # 생존 신호가 stale-after 넘게 끊긴 UPLOADED/PROCESSING 자료는 FAILED 로 바꾼다(명세 4.1, Q6).
     heartbeat: PT1M
     stale-after: PT3M
+    # 처리 한도: 넘으면 FAILED DOCUMENT_TOO_LARGE / PROCESSING_TIMEOUT. 대기열이 차면 업로드 503 INGEST_BUSY.
+    queue-capacity: 16
+    max-pages: 2000
+    max-chars: 5000000
+    max-chunks: 20000
+    pdf-memory-bytes: 268435456
+    timeout: PT10M
+  web:
+    # Host·Origin 허용 목록에 더할 출처(Vite 개발 서버). 이 서버 자신(127.0.0.1·localhost·[::1] + 포트)은 항상 허용.
+    extra-origins: http://127.0.0.1:5173,http://localhost:5173

@@ -61,6 +61,11 @@ public class OnnxE5EmbeddingService implements EmbeddingService, AutoCloseable {
     }
 
     @Override
+    public void warmUp() {
+        load();
+    }
+
+    @Override
     public List<float[]> embedPassages(List<String> texts) {
         List<String> prefixed = new ArrayList<>(texts.size());
         for (String t : texts) {

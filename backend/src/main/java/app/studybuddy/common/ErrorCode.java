@@ -25,6 +25,14 @@ public enum ErrorCode {
     INVALID_ANSWER(HttpStatus.BAD_REQUEST),
     MODEL_OUTPUT_INVALID(HttpStatus.BAD_GATEWAY),
     MODEL_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
+    /** 요약본·족보 요청이 모델 호출·청크 상한을 넘음 (비용 상한) */
+    GENERATION_TOO_LARGE(HttpStatus.UNPROCESSABLE_CONTENT),
+    /** 자료 처리 대기열이 가득 참 */
+    INGEST_BUSY(HttpStatus.SERVICE_UNAVAILABLE),
+    /** Host 헤더가 이 서버 주소가 아님 (DNS 리바인딩 방어) */
+    FORBIDDEN_HOST(HttpStatus.FORBIDDEN),
+    /** 쓰기 요청의 Origin 이 허용 목록에 없거나 X-Study-Buddy 헤더가 없음 (CSRF 방어) */
+    FORBIDDEN_ORIGIN(HttpStatus.FORBIDDEN),
     /** 명세 표에 없는 경로·메서드 오류용 */
     NOT_FOUND(HttpStatus.NOT_FOUND),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED),

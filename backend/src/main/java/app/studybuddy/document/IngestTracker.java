@@ -44,6 +44,14 @@ public class IngestTracker {
         return flag == null || flag.get();
     }
 
+    /** 자료 하나를 취소 표시한다(자료 삭제). 맡은 자료가 아니면 아무것도 하지 않는다. */
+    public void cancel(long documentId) {
+        AtomicBoolean flag = active.get(documentId);
+        if (flag != null) {
+            flag.set(true);
+        }
+    }
+
     /** 지금 맡은 자료를 모두 취소 표시한다. 처리기는 다음 단계 전에 DB 에 쓰지 않고 멈춘다. */
     public void cancelAll() {
         active.values().forEach(f -> f.set(true));
