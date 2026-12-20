@@ -129,7 +129,7 @@ public class StudyBuddyMcpTools {
         return run("list_documents", () -> documents.list(blankToNull(status), 0, 100));
     }
 
-    @McpTool(name = "search_chunks", description = "질의문과 의미가 가까운 자료 청크를 찾는다 (코사인 유사도 0.80 이상, READY 자료만).",
+    @McpTool(name = "search_chunks", description = "질의문과 의미가 가까운 자료 청크를 찾는다 (코사인 유사도가 설정된 최소 점수 이상, 기본 0.85, READY 자료만).",
             annotations = @McpTool.McpAnnotations(title = "자료 검색", readOnlyHint = true, destructiveHint = false,
                     idempotentHint = true, openWorldHint = false))
     public CallToolResult searchChunks(

@@ -45,7 +45,8 @@ study-buddy:
     max-chars: 500
     overlap-chars: 50
   search:
-    min-score: 0.80
+    # 기본값 근거: eval/results.md (cd backend && ./mvnw -B test -Peval). 명세 8절 Q2.
+    min-score: 0.85
   ai:
     # auto: ANTHROPIC_API_KEY 환경변수가 있으면 REAL, 없으면 FAKE. fake: 항상 FAKE.
     mode: auto

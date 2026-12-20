@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.within;
 
 /**
  * 실제 multilingual-e5-small(ONNX) 검사. 모델 캐시(~/.study-buddy/models)가 있을 때만 돈다(내려받지 않음).
- * AC16 의 차원·노름, AC17/AC44 의 점수 경향(0.80 기준)을 확인한다.
+ * AC16 의 차원·노름, AC17/AC44 의 점수 경향(기본 min-score 0.85 기준)을 확인한다.
  */
 @EnabledIf("modelPresent")
 class RealEmbeddingIntegrationTest {
@@ -60,8 +60,8 @@ class RealEmbeddingIntegrationTest {
         float[] q = E5.embedQuery("교착상태 발생 조건");
         double relevant = cos(q, passages.get(0));
         double other = cos(q, passages.get(1));
-        assertThat(relevant).isGreaterThan(other).isGreaterThanOrEqualTo(0.80);
+        assertThat(relevant).isGreaterThan(other).isGreaterThanOrEqualTo(0.85);
         double quantum = cos(E5.embedQuery("양자역학"), passages.get(0));
-        assertThat(quantum).isLessThan(0.80);
+        assertThat(quantum).isLessThan(0.85);
     }
 }

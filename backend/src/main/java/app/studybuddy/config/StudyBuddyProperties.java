@@ -24,7 +24,7 @@ public record StudyBuddyProperties(
     public record Chunk(@DefaultValue("500") int maxChars, @DefaultValue("50") int overlapChars) {
     }
 
-    public record Search(@DefaultValue("0.80") double minScore) {
+    public record Search(@DefaultValue("0.85") double minScore) {
     }
 
     public record Ai(@DefaultValue("auto") String mode,
