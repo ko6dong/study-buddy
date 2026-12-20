@@ -48,6 +48,11 @@ public abstract class IntegrationTestBase {
         DB.start();
     }
 
+    /** 같은 컨테이너를 Spring 컨텍스트 밖(예: 자식 프로세스로 띄운 MCP 서버)에서 쓸 때. */
+    public static PostgreSQLContainer database() {
+        return DB;
+    }
+
     @DynamicPropertySource
     static void db(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url", DB::getJdbcUrl);

@@ -19,7 +19,7 @@ import tools.jackson.databind.JsonNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** MCP 도구를 서비스 계층과 함께 직접 부른다 (stdio 전송은 스모크 스크립트에서 확인). */
+/** MCP 도구를 서비스 계층과 함께 직접 부른다 (stdio 전송은 McpStdioIntegrationTest 에서 확인). */
 @ActiveProfiles("mcp")
 @TestPropertySource(properties = {
         "spring.main.web-application-type=servlet",
