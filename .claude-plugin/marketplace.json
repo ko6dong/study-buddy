@@ -1,12 +1,12 @@
 {
   "name": "study-buddy",
   "owner": { "name": "ko6dong" },
-  "description": "study-buddy Claude Code 플러그인 마켓플레이스",
+  "description": "study-buddy 플러그인",
   "plugins": [
     {
       "name": "study-buddy",
       "source": "./plugin",
-      "description": "공부 자료로 요약본·족보·연습문제를 만드는 Claude Code 플러그인"
+      "description": "공부 자료로 요약본, 족보, 연습문제를 만드는 플러그인"
     }
   ]
 }
