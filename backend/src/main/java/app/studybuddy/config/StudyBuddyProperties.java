@@ -41,6 +41,10 @@ public record StudyBuddyProperties(
     public record Mcp(Path allowedRoot) {
     }
 
-    public record Ingest(@DefaultValue("10m") Duration staleAfter) {
+    /**
+     * 끊긴 처리 정리 (StaleDocumentSweeper). heartbeat 마다 맡은 자료의 생존 신호를 갱신하고 정리를 돌린다.
+     * stale-after 는 heartbeat 의 몇 배로 둔다.
+     */
+    public record Ingest(@DefaultValue("3m") Duration staleAfter, @DefaultValue("1m") Duration heartbeat) {
     }
 }

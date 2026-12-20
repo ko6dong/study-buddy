@@ -61,4 +61,7 @@ study-buddy:
   mcp:
     allowed-root: ${STUDY_BUDDY_MCP_ROOT:${user.dir}}
   ingest:
-    stale-after: 10m
+    # 자료를 맡은 프로세스는 heartbeat 마다 생존 신호(updated_at)를 갱신한다(대기 중·모델 내려받기 중 포함).
+    # 생존 신호가 stale-after 넘게 끊긴 UPLOADED/PROCESSING 자료는 FAILED 로 바꾼다(명세 4.1, Q6).
+    heartbeat: PT1M
+    stale-after: PT3M

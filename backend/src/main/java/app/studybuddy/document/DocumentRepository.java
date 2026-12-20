@@ -88,30 +88,52 @@ public class DocumentRepository {
 
     /** 처리 중 생존 신호 (오래 걸리는 임베딩 중에 다른 프로세스가 끊긴 자료로 오인하지 않게). */
     public void touch(long id, OffsetDateTime now) {
-        jdbc.sql("UPDATE document SET updated_at = :now WHERE id = :id AND status = 'PROCESSING'")
-                .param("now", now).param("id", id).update();
+        jdbc.sql("UPDATE document SET updated_at = :now WHERE owner_id = :owner AND id = :id AND status = 'PROCESSING'")
+                .param("now", now).param("owner", Owner.LOCAL).param("id", id).update();
+    }
+
+    /** 이 프로세스가 맡은 자료(대기 중 UPLOADED 포함)의 생존 신호. */
+    public int touchAll(List<Long> ids, OffsetDateTime now) {
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        return jdbc.sql("UPDATE document SET updated_at = :now WHERE owner_id = :owner AND id IN (:ids) "
+                        + "AND status IN ('UPLOADED', 'PROCESSING')")
+                .param("now", now).param("owner", Owner.LOCAL).param("ids", ids).update();
     }
 
     public boolean markReady(long id, Integer pageCount, int chunkCount, OffsetDateTime now) {
         return jdbc.sql("UPDATE document SET status = 'READY', failure_code = NULL, page_count = :pages, "
-                        + "chunk_count = :chunks, updated_at = :now WHERE id = :id AND status = 'PROCESSING'")
-                .param("pages", pageCount).param("chunks", chunkCount).param("now", now).param("id", id)
+                        + "chunk_count = :chunks, updated_at = :now "
+                        + "WHERE owner_id = :owner AND id = :id AND status = 'PROCESSING'")
+                .param("pages", pageCount).param("chunks", chunkCount).param("now", now)
+                .param("owner", Owner.LOCAL).param("id", id)
                 .update() == 1;
     }
 
     public void markFailed(long id, FailureCode code, Integer pageCount, OffsetDateTime now) {
         jdbc.sql("UPDATE document SET status = 'FAILED', failure_code = :code, page_count = :pages, "
-                        + "chunk_count = NULL, updated_at = :now WHERE id = :id AND status IN ('UPLOADED', 'PROCESSING')")
-                .param("code", code.name()).param("pages", pageCount).param("now", now).param("id", id)
+                        + "chunk_count = NULL, updated_at = :now "
+                        + "WHERE owner_id = :owner AND id = :id AND status IN ('UPLOADED', 'PROCESSING')")
+                .param("code", code.name()).param("pages", pageCount).param("now", now)
+                .param("owner", Owner.LOCAL).param("id", id)
                 .update();
     }
 
-    /** 처리 도중 끊긴 자료를 FAILED 로 (4.1 상태 전이 주석). */
-    public int failStale(OffsetDateTime threshold, OffsetDateTime now) {
-        return jdbc.sql("UPDATE document SET status = 'FAILED', failure_code = 'TEXT_EXTRACTION_FAILED', updated_at = :now "
-                        + "WHERE status IN ('UPLOADED', 'PROCESSING') AND updated_at < :threshold")
-                .param("now", now).param("threshold", threshold)
-                .update();
+    /**
+     * 생존 신호(updated_at)가 threshold 전에 끊긴 UPLOADED/PROCESSING 자료를 FAILED 로 (4.1, Q6).
+     * {@code excludeIds}(이 프로세스가 지금 맡은 자료)는 건너뛴다.
+     */
+    public int failStale(OffsetDateTime threshold, OffsetDateTime now, List<Long> excludeIds) {
+        String sql = "UPDATE document SET status = 'FAILED', failure_code = 'TEXT_EXTRACTION_FAILED', updated_at = :now "
+                + "WHERE owner_id = :owner AND status IN ('UPLOADED', 'PROCESSING') AND updated_at < :threshold"
+                + (excludeIds.isEmpty() ? "" : " AND id NOT IN (:exclude)");
+        JdbcClient.StatementSpec spec = jdbc.sql(sql)
+                .param("now", now).param("owner", Owner.LOCAL).param("threshold", threshold);
+        if (!excludeIds.isEmpty()) {
+            spec = spec.param("exclude", excludeIds);
+        }
+        return spec.update();
     }
 
     public boolean delete(long id) {

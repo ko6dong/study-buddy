@@ -10,6 +10,7 @@ import java.util.function.Supplier;
 import app.studybuddy.common.ApiException;
 import app.studybuddy.common.ErrorCode;
 import app.studybuddy.common.FieldErrors;
+import app.studybuddy.common.LogSafe;
 import app.studybuddy.common.ProblemBody;
 import app.studybuddy.config.StudyBuddyProperties;
 import app.studybuddy.document.DocumentResponse;
@@ -225,7 +226,8 @@ public class StudyBuddyMcpTools {
             log.info("{} 실패: {}", tool, e.code());
             return error(tool, e.code(), e.getMessage(), e.details());
         } catch (RuntimeException e) {
-            log.error("{} 처리 중 예기치 못한 오류", tool, e);
+            log.error("{} 처리 중 예기치 못한 오류: {}", tool, LogSafe.describe(e));
+            log.debug("{} 오류 상세", tool, e);
             return error(tool, ErrorCode.INTERNAL_ERROR, "서버 내부 오류가 발생했습니다.", Map.of());
         }
     }

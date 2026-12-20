@@ -98,7 +98,9 @@ public class GlobalExceptionHandler {
                     Map.of("fieldErrors", List.of(Map.of("field", "query", "reason", "UTF-8 퍼센트 인코딩 필요"))));
         }
         // 상세 내용은 로그에만 (R44). 응답에는 일반 문장만.
-        log.error("처리 중 예기치 못한 오류: {} {}", req.getMethod(), req.getRequestURI(), e);
+        // 예외 메시지에는 SQL 바인드 값(청크 본문 등)이 들어갈 수 있어 ERROR 에는 종류·위치만, 전체는 DEBUG 로.
+        log.error("처리 중 예기치 못한 오류: {} {}: {}", req.getMethod(), req.getRequestURI(), LogSafe.describe(e));
+        log.debug("예기치 못한 오류 상세", e);
         return respond(ErrorCode.INTERNAL_ERROR, "서버 내부 오류가 발생했습니다.", req, Map.of());
     }
 

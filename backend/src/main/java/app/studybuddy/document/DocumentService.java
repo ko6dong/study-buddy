@@ -26,13 +26,15 @@ public class DocumentService {
     private final DocumentIngestor ingestor;
     private final TransactionTemplate tx;
     private final TimeSource time;
+    private final IngestTracker tracker;
     private final long maxBytes;
 
     public DocumentService(DocumentRepository documents, ChunkRepository chunks, DocumentIngestor ingestor,
-                           TransactionTemplate tx, TimeSource time, StudyBuddyProperties props) {
+                           IngestTracker tracker, TransactionTemplate tx, TimeSource time, StudyBuddyProperties props) {
         this.documents = documents;
         this.chunks = chunks;
         this.ingestor = ingestor;
+        this.tracker = tracker;
         this.tx = tx;
         this.time = time;
         this.maxBytes = props.upload().maxBytes();
@@ -90,7 +92,16 @@ public class DocumentService {
             throw duplicate(existing);
         }
         DocumentResponse response = get(id);
-        ingestor.processAsync(id, kind, bytes);
+        // 대기열에 있는 동안에도 생존 신호를 보내도록 예약 전에 등록한다 (StaleDocumentSweeper).
+        tracker.register(id);
+        try {
+            ingestor.processAsync(id, kind, bytes);
+        } catch (RuntimeException e) {
+            // 대기열이 가득 차 예약하지 못한 경우: 원본이 없으므로 FAILED 로 둔다.
+            tracker.unregister(id);
+            documents.markFailed(id, FailureCode.TEXT_EXTRACTION_FAILED, null, time.now());
+            throw e;
+        }
         return response;
     }
 

@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 
 import app.studybuddy.StudyBuddyApplication;
+import app.studybuddy.document.IngestTracker;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -67,8 +68,19 @@ public abstract class IntegrationTestBase {
     @Autowired
     protected TestBeans.SwitchableShuffler shuffler;
 
+    @Autowired
+    protected IngestTracker ingestTracker;
+
+    /**
+     * 앞 테스트가 예약한 자료 처리를 취소하고 끝날 때까지 기다린 뒤 비운다.
+     * 그러지 않으면 TRUNCATE … RESTART IDENTITY 뒤에 앞 테스트의 처리가 같은 id 의 새 자료에 청크를 쓸 수 있다.
+     */
     @BeforeEach
-    void resetState() {
+    void resetState() throws InterruptedException {
+        ingestTracker.cancelAll();
+        if (!ingestTracker.awaitIdle(Duration.ofSeconds(120))) {
+            throw new IllegalStateException("앞 테스트의 자료 처리가 끝나지 않았습니다: " + ingestTracker.activeIds());
+        }
         jdbc.execute("TRUNCATE document, document_chunk, template, generation, generation_document, quiz, "
                 + "quiz_document, question, attempt, review_item RESTART IDENTITY CASCADE");
         clock.set(TestBeans.DEFAULT_NOW);
