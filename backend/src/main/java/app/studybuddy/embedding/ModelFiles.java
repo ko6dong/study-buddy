@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 /**
  * 임베딩 모델 파일 (Hugging Face intfloat/multilingual-e5-small, 고정 리비전).
  * 캐시에 없을 때만 한 번 내려받고 SHA-256 을 확인한다. 이후에는 네트워크를 쓰지 않는다 (R7).
+ * 캐시 파일도 프로세스마다 처음 쓸 때 한 번 해시를 확인한다.
  */
 public final class ModelFiles {
 
@@ -38,6 +39,7 @@ public final class ModelFiles {
             "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39", 17_082_730L);
 
     private final Path dir;
+    private boolean verified;
 
     public ModelFiles(Path cacheRoot) {
         this.dir = cacheRoot.resolve("intfloat__multilingual-e5-small").resolve(REVISION);
@@ -55,25 +57,52 @@ public final class ModelFiles {
         return Files.isRegularFile(modelPath()) && Files.isRegularFile(tokenizerPath());
     }
 
-    public void ensure(boolean allowDownload) throws IOException {
-        if (present()) {
+    /**
+     * 캐시 파일을 확인하고, 없거나 해시가 틀리면 내려받는다.
+     * 캐시 파일의 SHA-256 은 이 인스턴스(프로세스)에서 처음 부를 때 한 번 확인한다. 틀리면 경고를 남기고 지운 뒤 다시 받는다.
+     */
+    public synchronized void ensure(boolean allowDownload) throws IOException {
+        if (verified) {
             return;
-        }
-        if (!allowDownload) {
-            throw new IOException("임베딩 모델 파일이 캐시에 없습니다: " + dir);
         }
         Files.createDirectories(dir);
         for (RemoteFile f : new RemoteFile[] {TOKENIZER, MODEL}) {
             Path target = dir.resolve(f.name());
-            if (!Files.isRegularFile(target)) {
-                download(f, target);
+            if (Files.isRegularFile(target)) {
+                if (Files.size(target) == f.size() && sha256(target).equals(f.sha256())) {
+                    continue;
+                }
+                log.warn("임베딩 모델 캐시 파일이 손상되었거나 바뀌었습니다. 지우고 다시 받습니다: {}", f.name());
+                Files.delete(target);
             }
+            if (!allowDownload) {
+                throw new IOException("임베딩 모델 파일이 캐시에 없거나 해시가 맞지 않습니다: " + target);
+            }
+            download(f, target);
+        }
+        verified = true;
+    }
+
+    static String sha256(Path file) throws IOException {
+        try (InputStream in = Files.newInputStream(file)) {
+            MessageDigest sha = MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[1 << 16];
+            int r;
+            while ((r = in.read(buf)) > 0) {
+                sha.update(buf, 0, r);
+            }
+            return HexFormat.of().formatHex(sha.digest());
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IOException(e);
         }
     }
 
-    private void download(RemoteFile f, Path target) throws IOException {
+    /**
+     * 같은 폴더의 고유한 임시 파일로 받는다(여러 프로세스가 동시에 받아도 섞이지 않음). 예상 크기를 넘으면 멈추고,
+     * 다 받은 뒤 디스크의 파일을 다시 해시해서 맞을 때만 원자적으로 옮긴다.
+     */
+    void download(RemoteFile f, Path target) throws IOException {
         log.info("임베딩 모델 파일 내려받기: {} ({} bytes)", f.name(), f.size());
-        Path part = target.resolveSibling(f.name() + ".part");
         HttpClient client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .connectTimeout(Duration.ofSeconds(30))
@@ -82,28 +111,43 @@ public final class ModelFiles {
         try {
             HttpResponse<InputStream> res = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
             if (res.statusCode() != 200) {
+                res.body().close();
                 throw new IOException("모델 파일 내려받기 실패: HTTP " + res.statusCode());
             }
-            MessageDigest sha = MessageDigest.getInstance("SHA-256");
-            try (InputStream in = res.body(); OutputStream out = Files.newOutputStream(part)) {
-                byte[] buf = new byte[1 << 16];
-                int r;
-                while ((r = in.read(buf)) > 0) {
-                    sha.update(buf, 0, r);
-                    out.write(buf, 0, r);
-                }
+            try (InputStream in = res.body()) {
+                install(in, f, target);
             }
-            String actual = HexFormat.of().formatHex(sha.digest());
-            if (!actual.equals(f.sha256())) {
-                Files.deleteIfExists(part);
-                throw new IOException("모델 파일 해시가 맞지 않습니다: " + f.name());
-            }
-            Files.move(part, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("모델 파일 내려받기 중단", e);
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IOException(e);
+        }
+    }
+
+    /** 스트림을 임시 파일에 쓰고(크기 상한) 해시를 확인한 뒤 target 으로 옮긴다. */
+    static void install(InputStream in, RemoteFile f, Path target) throws IOException {
+        Path part = Files.createTempFile(target.getParent(), f.name() + ".", ".part");
+        try {
+            long total = 0;
+            try (OutputStream out = Files.newOutputStream(part)) {
+                byte[] buf = new byte[1 << 16];
+                int r;
+                while ((r = in.read(buf)) > 0) {
+                    total += r;
+                    if (total > f.size()) {
+                        throw new IOException("모델 파일이 예상 크기(" + f.size() + " bytes)보다 큽니다: " + f.name());
+                    }
+                    out.write(buf, 0, r);
+                }
+            }
+            if (total != f.size()) {
+                throw new IOException("모델 파일 크기가 맞지 않습니다: " + f.name() + " (" + total + " bytes)");
+            }
+            if (!sha256(part).equals(f.sha256())) {
+                throw new IOException("모델 파일 해시가 맞지 않습니다: " + f.name());
+            }
+            Files.move(part, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(part);
         }
     }
 }

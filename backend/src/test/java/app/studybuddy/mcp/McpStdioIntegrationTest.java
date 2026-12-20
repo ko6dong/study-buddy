@@ -69,6 +69,16 @@ class McpStdioIntegrationTest {
                 process.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
             }
         }
+        // Windows 는 프로세스가 끝난 뒤에도 잠시 로그 파일 핸들을 놓지 않아 @TempDir 정리가 실패할 수 있다.
+        Path log = tmp.resolve("mcp.log");
+        for (int i = 0; i < 50; i++) {
+            try {
+                java.nio.file.Files.deleteIfExists(log);
+                return;
+            } catch (java.io.IOException e) {
+                Thread.sleep(100);
+            }
+        }
     }
 
     @Test

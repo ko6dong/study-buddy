@@ -1,7 +1,5 @@
 package app.studybuddy.mcp;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -58,7 +56,9 @@ public class StudyBuddyMcpTools {
     private final AttemptService attempts;
     private final ReviewService reviews;
     private final ObjectMapper json;
+    /** 허용 폴더가 없거나 쓸 수 없으면 null 이고, 그 이유는 guardProblem. */
     private final PathGuard guard;
+    private final String guardProblem;
 
     public StudyBuddyMcpTools(DocumentService documents, SearchService search, TemplateService templates,
                               SummaryService summaries, CheatsheetService cheatsheets, QuizService quizzes,
@@ -73,12 +73,20 @@ public class StudyBuddyMcpTools {
         this.attempts = attempts;
         this.reviews = reviews;
         this.json = json;
-        Path root = props.mcp().allowedRoot() != null ? props.mcp().allowedRoot() : Path.of(System.getProperty("user.dir"));
-        this.guard = new PathGuard(root);
+        PathGuard g = null;
+        String problem = null;
+        try {
+            g = PathGuard.of(props.mcp() == null ? null : props.mcp().allowedRoot());
+        } catch (IllegalStateException e) {
+            problem = e.getMessage();
+            log.warn("add_document 를 쓸 수 없습니다: {}", problem);
+        }
+        this.guard = g;
+        this.guardProblem = problem;
     }
 
     @McpTool(name = "add_document",
-            description = "공부 자료 파일(PDF, .md/.markdown, UTF-8 .txt)을 등록한다. path 는 허용 폴더 아래의 절대 경로. "
+            description = "공부 자료 파일(PDF, .md/.markdown, UTF-8 .txt)을 등록한다. path 는 허용 폴더(STUDY_BUDDY_MCP_ROOT, 필수) 아래의 절대 경로. "
                     + "처리(텍스트 추출·청크·임베딩)가 끝날 때까지 최대 300초 기다려 READY/FAILED 상태를 돌려준다. "
                     + "같은 내용의 자료가 이미 있으면 isError 와 code=DUPLICATE_DOCUMENT, details.existingDocumentId 를 돌려준다.",
             annotations = @McpTool.McpAnnotations(title = "자료 등록", readOnlyHint = false, destructiveHint = false,
@@ -87,20 +95,11 @@ public class StudyBuddyMcpTools {
             @McpToolParam(description = "자료 파일의 절대 경로", required = true) String path,
             @McpToolParam(description = "자료 제목(1~200자). 없으면 확장자를 뗀 파일명", required = false) String title) {
         return run("add_document", () -> {
+            if (guard == null) {
+                throw PathGuard.reject(guardProblem);
+            }
             Path file = guard.resolve(path);
-            long size;
-            try {
-                size = Files.size(file);
-            } catch (IOException e) {
-                throw FieldErrors.single("path", "파일 크기를 읽을 수 없습니다.");
-            }
-            documents.checkSize(size);
-            byte[] bytes;
-            try {
-                bytes = Files.readAllBytes(file);
-            } catch (IOException e) {
-                throw FieldErrors.single("path", "파일을 읽을 수 없습니다.");
-            }
+            byte[] bytes = guard.read(file, documents.maxBytes(), documents::checkSize);
             DocumentResponse doc = documents.upload(file.getFileName().toString(), title, bytes);
             return waitForProcessing(doc.id());
         });

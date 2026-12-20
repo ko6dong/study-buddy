@@ -46,7 +46,11 @@ public record StudyBuddyProperties(
                             @DefaultValue("true") boolean allowDownload) {
     }
 
-    public record Mcp(Path allowedRoot) {
+    /**
+     * MCP add_document 가 읽을 수 있는 폴더. 비어 있으면 add_document 는 파일을 읽지 않는다
+     * (STUDY_BUDDY_MCP_ROOT 필수). 드라이브 루트·사용자 홈 폴더도 거부한다.
+     */
+    public record Mcp(String allowedRoot) {
     }
 
     /**
