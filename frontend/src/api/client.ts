@@ -69,7 +69,8 @@ export function buildUrl(path: string, query?: Query): string {
 }
 
 export async function request<T>(method: string, path: string, opts: { query?: Query; body?: unknown; form?: FormData } = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json, application/problem+json' }
+  // X-Study-Buddy: 서버가 쓰기 요청에 요구하는 헤더 (다른 사이트의 CSRF 요청을 막기 위함)
+  const headers: Record<string, string> = { Accept: 'application/json, application/problem+json', 'X-Study-Buddy': '1' }
   let body: BodyInit | undefined
   if (opts.form) {
     body = opts.form

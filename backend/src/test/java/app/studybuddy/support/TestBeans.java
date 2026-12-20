@@ -6,6 +6,7 @@ import app.studybuddy.ai.Sleeper;
 import app.studybuddy.quiz.OptionShuffler;
 
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 
@@ -14,6 +15,13 @@ public class TestBeans {
 
     /** 기준일 2026-12-20 (서울 10:00) */
     public static final Instant DEFAULT_NOW = Instant.parse("2026-12-20T01:00:00Z");
+
+    /** MockMvc 요청은 브라우저의 같은 출처 요청처럼 Host 와 X-Study-Buddy 헤더를 단다 (LocalRequestGuard). */
+    @Bean
+    public MockMvcBuilderCustomizer localBrowserRequests() {
+        return b -> b.defaultRequest(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/")
+                .header("Host", "localhost:8080").header("X-Study-Buddy", "1"));
+    }
 
     @Bean
     @Primary

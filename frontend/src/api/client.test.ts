@@ -67,6 +67,17 @@ describe('request', () => {
     expect(init.body).toBe('{"documentIds":[1]}')
   })
 
+  it('모든 요청에 X-Study-Buddy 헤더를 단다 (서버의 CSRF 검사)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await request('DELETE', '/api/documents/1')
+    await request('POST', '/api/documents', { form: new FormData() })
+    await request('GET', '/api/documents')
+    for (const call of fetchMock.mock.calls) {
+      expect(((call[1] as RequestInit).headers as Record<string, string>)['X-Study-Buddy']).toBe('1')
+    }
+  })
+
   it('양식 수정은 같은 ID 로 PUT 한다 (삭제 후 재등록 아님)', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(
       jsonResponse(200, { id: 3, kind: 'SUMMARY', name: 'n', content: '{{sections}}', createdAt: 'x' }, 'application/json'),
